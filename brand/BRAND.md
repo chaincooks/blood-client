@@ -17,9 +17,13 @@
 
 ## Mark
 
-A solid drop with three slanted cuts, for lines of code. Use `mark.svg`, in blood red on white or white on blood red. Keep a clear space of a quarter of its height around it, and don't go below 16 px. Don't outline it, tilt it or put it in a cross.
+A drop with three slanted cuts, for lines of code. `mark.svg` is the flat version, for icons and small sizes. The glass version is for the profile picture, banner and posters. Keep a clear space of a quarter of its height around it. Don't outline it, tilt it or put it in a cross.
 
-`logo.png` is the mark with the name. `avatar.png` (400 × 400) and `banner.png` (1500 × 500) are for social profiles. `og.png` is the link preview.
+## Social images
+
+In `x/`, at twice the size X shows them: `avatar`, `banner`, `launch-wide`, `logo-dark`, `logo-light` and posters 1 to 5. `x/POSTS.md` has the words.
+
+One object or one number per image, on pure black or `#f5f5f7`. Inter, semibold, set tight. Lots of empty space. If an image needs a second sentence to explain it, cut something.
 
 ## Colour
 
