@@ -11,6 +11,7 @@ struct Reply {
     syscalls: Vec<str> = []
     unknown: u64 = 0
     kind: str = ""
+    read: bool = false
 }
 
 /// Reports on `bytes` as JSON in `out`. Returns the JSON's length, or 0 if it doesn't fit.
@@ -20,7 +21,7 @@ pub fn inspect(bytes: [u8], mut out: [u8]) -> u32 {
         let r = bloodc.inspect.report(bytes)?
         Reply {
             version: r.version, size: r.size, hash: r.hash.clone(), instructions: r.instructions,
-            calls: r.calls, syscalls: r.syscalls.clone(), unknown: r.unknown, kind: r.blood_type(),
+            calls: r.calls, syscalls: r.syscalls.clone(), unknown: r.unknown, kind: r.blood_type(), read: r.read,
         }
     } catch { e => Reply { error: e.message() } }
     let text = std.json.encode(reply)

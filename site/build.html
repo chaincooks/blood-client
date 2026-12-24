@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood Client: write a Solana program</title>
+<meta name="description" content="Write, compile and test Solana programs in Blood, right on this page.">
+<meta property="og:title" content="Blood Client: write a Solana program">
+<meta property="og:description" content="Write, compile and test Solana programs in Blood, right on this page.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://blood-client-sol.vercel.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="avatar.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="build">
+<header>
+  <a class="brand" href="/"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32.00 2.76L32.01 2.77L32.03 2.81L32.07 2.87L32.12 2.96L32.20 3.07L32.29 3.20L32.40 3.36L32.54 3.54L32.69 3.75L32.86 3.98L33.06 4.23L33.27 4.51L33.50 4.81L33.75 5.14L34.02 5.48L34.31 5.85L34.61 6.24L34.93 6.65L35.27 7.09L35.63 7.54L36.00 8.02L36.39 8.51L36.79 9.03L37.20 9.56L37.63 10.11L38.06 10.68L38.51 11.27L38.97 11.88L39.43 12.50L39.91 13.14L40.39 13.80L40.87 14.47L41.36 15.16L41.86 15.86L42.35 16.57L42.85 17.30L43.35 18.04L43.85 18.79L44.34 19.55L44.83 20.32L45.32 21.10L45.80 21.89L46.27 22.69L46.74 23.50L47.19 24.32L47.64 25.14L48.07 25.96L48.50 26.80L33.17 26.80L31.69 30.32L50.11 30.32L50.16 30.45L50.21 30.58L50.26 30.71L50.31 30.84L50.37 30.96L50.42 31.09L50.47 31.22L50.52 31.35L50.57 31.48L50.62 31.61L50.66 31.74L50.71 31.86L50.76 31.99L50.81 32.12L50.85 32.25L50.90 32.38L50.95 32.51L50.99 32.63L51.04 32.76L51.08 32.89L51.12 33.02L51.17 33.15L51.21 33.28L51.25 33.41L51.30 33.53L51.34 33.66L51.38 33.79L51.42 33.92L51.46 34.05L51.50 34.17L51.54 34.30L51.58 34.43L51.61 34.56L51.65 34.69L51.69 34.81L51.73 34.94L51.76 35.07L51.80 35.20L51.83 35.33L51.87 35.45L51.90 35.58L51.93 35.71L51.97 35.84L52.00 35.96L52.03 36.09L52.06 36.22L52.09 36.34L52.12 36.47L33.17 36.47L31.69 40.00L52.74 40.00L52.75 40.13L52.77 40.26L52.78 40.40L52.79 40.53L52.80 40.66L52.81 40.80L52.82 40.93L52.83 41.06L52.84 41.19L52.85 41.32L52.86 41.46L52.86 41.59L52.87 41.72L52.88 41.85L52.88 41.98L52.88 42.11L52.89 42.24L52.89 42.37L52.89 42.50L52.89 42.63L52.89 42.76L52.89 42.89L52.89 43.02L52.89 43.14L52.88 43.27L52.88 43.40L52.87 43.53L52.87 43.66L52.86 43.78L52.86 43.91L52.85 44.04L52.84 44.16L52.83 44.29L52.82 44.42L52.81 44.54L52.80 44.67L52.79 44.79L52.77 44.92L52.76 45.04L52.75 45.16L52.73 45.29L52.71 45.41L52.70 45.54L52.68 45.66L52.66 45.78L52.64 45.90L52.62 46.03L52.60 46.15L33.17 46.15L31.69 49.67L51.62 49.67L51.43 50.12L51.24 50.55L51.03 50.98L50.81 51.41L50.57 51.82L50.33 52.23L50.07 52.64L49.80 53.03L49.52 53.42L49.23 53.79L48.93 54.16L48.61 54.53L48.29 54.88L47.95 55.23L47.61 55.56L47.25 55.89L46.88 56.21L46.51 56.52L46.12 56.82L45.73 57.11L45.32 57.40L44.91 57.67L44.48 57.93L44.05 58.19L43.61 58.43L43.17 58.67L42.71 58.89L42.25 59.11L41.78 59.32L41.31 59.51L40.83 59.70L40.34 59.87L39.85 60.04L39.35 60.19L38.84 60.33L38.34 60.47L37.82 60.59L37.31 60.70L36.79 60.80L36.26 60.90L35.74 60.98L35.21 61.05L34.68 61.11L34.14 61.15L33.61 61.19L33.07 61.22L32.54 61.23L32.00 61.24L30.17 61.18L28.36 60.99L26.58 60.68L24.84 60.24L23.15 59.69L21.54 59.01L20.01 58.22L18.57 57.32L17.24 56.31L16.02 55.20L14.92 53.98L13.96 52.68L13.13 51.28L12.43 49.80L11.89 48.24L11.48 46.62L11.23 44.93L11.12 43.19L11.15 41.40L11.31 39.57L11.61 37.70L12.04 35.82L12.58 33.91L13.24 32.00L13.99 30.09L14.84 28.18L15.76 26.30L16.74 24.43L17.78 22.60L18.86 20.81L19.97 19.07L21.09 17.38L22.21 15.76L23.32 14.20L24.41 12.72L25.45 11.32L26.45 10.02L27.39 8.80L28.26 7.69L29.05 6.68L29.75 5.78L30.37 4.99L30.89 4.31L31.30 3.76L31.62 3.32L31.84 3.01L31.96 2.82L32.00 2.76z"/></svg>Blood Client</a>
+  <nav><a href="/">Check</a><a href="build" aria-current="page">Build</a><a class="repo" hidden>GitHub</a></nav>
+</header>
+
+<main class="lab">
+<h1 class="sr">Write a Solana program</h1>
+<div class="bar2">
+  <label><span class="sr">Example</span><select id="example"></select></label>
+  <label id="bugbox"><span class="sr">Plant a bug</span><select id="bug"></select></label>
+  <span class="gap"></span>
+  <button type="button" id="link" class="quiet">Copy link</button>
+  <button type="button" id="test" class="second">Test</button>
+  <button type="button" id="compile">Compile</button>
+</div>
+<div class="panes">
+  <section class="editor" aria-label="Code">
+    <div class="tabs" role="tablist"><button role="tab" id="tab-program" aria-selected="true">Program</button><button role="tab" id="tab-tests" aria-selected="false">Tests</button><span id="saved"></span></div>
+    <div class="sheet"><pre class="lines" id="lines" aria-hidden="true"></pre><div class="code"><pre id="paint" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Program code"></textarea></div></div>
+  </section>
+  <section class="out" id="out" aria-label="Result" aria-live="polite"></section>
+</div>
+</main>
+<footer><p>Blood Client is a toolchain for Solana programs, not a validator client. It's independent: not made or endorsed by Anomaly, who make Blood, or by the Solana Foundation.</p><p><strong>It isn't audited.</strong> Don't put real money in a program built with it. <a class="repo" hidden>Read the source</a></p></footer>
+<script type="module" src="build.js"></script>
+</body>
+</html>

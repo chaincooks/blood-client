@@ -110,7 +110,7 @@ Mainnet stopped accepting new v0 to v2 programs, so Blood Client only builds v3.
 
 ## Blood types
 
-`bloodc inspect` and the site give a v3 program a type: `A` if it can call other programs, `B` if it asks the runtime for the clock or other cluster state, `AB` for both, `O` for neither. `+` means someone can still replace the code. It describes the program. It isn't a safety rating.
+`bloodc inspect` and the site give any program a type, including the older v0 to v2 ones: `A` if it can call other programs, `B` if it asks the runtime for the clock or other cluster state, `AB` for both, `O` for neither. `+` means someone can still replace the code. It describes the program. It isn't a safety rating.
 
 ## Limits
 
@@ -131,8 +131,11 @@ Mainnet stopped accepting new v0 to v2 programs, so Blood Client only builds v3.
 | `cli/` | The `bloodc` command, in Blood |
 | `runtime/` | The on-chain runtime and linker script |
 | `web/`, `site/` | The inspector compiled to WebAssembly, and the site |
+| `server/` | The compile service behind the site's editor |
 | `brand/` | Logo, colours, social images and voice |
 | `tests/` | VM and CLI tests: `cd tests && npm install && ./run.sh` |
+
+To run the site and its editor on your computer, use `node server/dev.mjs` and open http://127.0.0.1:8931. The compile service runs the code it's given, so only use it on your own code, or inside a disposable machine. After changing an example, run `node tests/examples.mjs`; add `--check` to build and test them all.
 
 To rebuild the site's inspector you need a Clang with WebAssembly support and a `wasm-ld` of the same version:
 

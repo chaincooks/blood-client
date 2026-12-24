@@ -1,0 +1,9 @@
+namespace hello
+
+test "it succeeds with no accounts and no data" {
+    let me = sol.testing.key(1)
+    let w = sol.testing.World.new(me)
+    provide { sol.Sys = sol.testing.Local(0, me) } {
+        assert w.run([], { mut mem, accounts, at => process(mem, accounts, at) }) == .Ok
+    }
+}

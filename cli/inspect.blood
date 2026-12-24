@@ -24,7 +24,9 @@ pub struct Report {
     pub instructions: u64
     pub calls: u64
     pub syscalls: Vec<str>
-    /// Syscall hashes with no known name.
+    /// Whether the code could be read. If not, there are no syscalls and no blood type.
+    pub read: bool
+    /// Syscalls with no known name.
     pub unknown: u64
 }
 
@@ -71,7 +73,7 @@ priv const CLUSTER: [str; 8] = [
 /// clock or other cluster state, `AB` for both, `O` for neither. Empty if the code can't be read.
 /// It describes a program. It isn't a safety rating.
 pub fn Report.blood_type(r: Report) -> str {
-    if r.version < 3 { return "" }
+    if !r.read { return "" }
     let a = r.syscalls.contains("sol_invoke_signed_c") || r.syscalls.contains("sol_invoke_signed_rust")
     let b = false
     for s in CLUSTER { if r.syscalls.contains(s) { b = true } }
@@ -91,9 +93,21 @@ pub fn report(bytes: [u8]) -> Report fails { bloodc.elf.Error } {
     let digest = std.crypto.sha256(trim_zeros(bytes))
     let r = Report {
         version: p.version, size: bytes.len(), hash: hex(digest),
-        instructions: p.code_len / 8, calls: 0, syscalls: Vec.new(), unknown: 0,
+        instructions: p.code_len / 8, calls: 0, syscalls: Vec.new(), read: true, unknown: 0,
     }
-    if p.version < 3 { return r }
+    if p.version < 3 {
+        let old = try { bloodc.elf.old(bytes)? } catch {
+            _ => {
+                r.read = false
+                return r
+            }
+        }
+        r.instructions = old.code_len / 8
+        r.unknown = old.names.len()
+        for name in NAMES { if old.names.contains(name) { r.syscalls.push(name.clone()); r.unknown -= 1 } }
+        for name in MORE { if old.names.contains(name) { r.syscalls.push(name.clone()); r.unknown -= 1 } }
+        return r
+    }
     let used: Vec<u32> = Vec.new()
     for i in 0..p.code_len / 8 {
         let at = p.code_at + i * 8
@@ -110,13 +124,13 @@ pub fn report(bytes: [u8]) -> Report fails { bloodc.elf.Error } {
 }
 
 test "blood types follow the syscalls" {
-    let r = Report { version: 3, size: 0, hash: "", instructions: 0, calls: 0, syscalls: ["sol_log_"], unknown: 0 }
+    let r = Report { version: 3, size: 0, hash: "", instructions: 0, calls: 0, syscalls: ["sol_log_"], read: true, unknown: 0 }
     assert r.blood_type() == "O"
     r.syscalls.push("sol_get_clock_sysvar")
     assert r.blood_type() == "B"
     r.syscalls.push("sol_invoke_signed_c")
     assert r.blood_type() == "AB"
-    r.version = 0
+    r.read = false
     assert r.blood_type() == ""
 }
 

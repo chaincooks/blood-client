@@ -1,0 +1,21 @@
+/// The smallest useful program: it writes a line to the transaction log.
+namespace hello
+
+/// Runs one instruction and returns its exit code. 0 means success.
+pub fn process(mem: [u8], accounts: [u64], at: [u64]) -> u64 needs { sol.Sys } {
+    sol.Sys.log(b"Hello from Blood")
+    0
+}
+
+/// What the chain calls.
+@export("program")
+pub fn program(mut mem: [u8], accounts: [u64], at: [u64]) -> u64 {
+    provide { sol.Host, sol.Chain } { process(mem, accounts, at) }
+}
+
+/// Never runs on chain. The build starts here to find `program`.
+pub fn main() -> u8 {
+    let none: [u64; 0] = []
+    let mem: [u8; 0] = []
+    program(mut mem, none, none).to_u8()
+}

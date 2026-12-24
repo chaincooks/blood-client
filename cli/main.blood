@@ -198,8 +198,8 @@ priv fn inspect(what: str, url: str) needs { Tools } fails { Stop } {
         say("deployed      slot ${d.slot}")
         if d.authority is .Some(who) { say("upgradeable   yes, by $who") } else { say("upgradeable   no, nobody can change it") }
     }
-    if r.version < 3 {
-        say("code          not read (bloodc reads v3; mainnet stopped taking new v0-v2 programs)")
+    if !r.read {
+        say("code          couldn't be read")
         return
     }
     let sign = if chain is .Some(d) { if d.authority is .Some(_) { "+" } else { "-" } } else { "" }

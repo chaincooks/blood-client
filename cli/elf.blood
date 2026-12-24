@@ -40,7 +40,7 @@ pub struct Program {
 }
 
 /// Finds the read-only data and the code of a v3 program, sealed or straight from the linker.
-/// Older versions report only their version.
+/// Older versions report only their version; `old` reads the rest.
 pub fn parse(b: [u8]) -> Program fails { Error } {
     if b.len() < EHDR || !std.bytes.starts_with(b, b"\x7fELF") { fail .NotElf }
     let machine = uint(b, 18, 2)?
@@ -69,6 +69,66 @@ pub fn parse(b: [u8]) -> Program fails { Error } {
     if p.code_len % 8 != 0 { fail .Unaligned }
     if p.entry < CODE_START || p.entry - CODE_START >= p.code_len { fail .BadSegments }
     p
+}
+
+/// What an sBPF v0 to v2 program asks the runtime for. Those formats name each syscall in the
+/// symbol table, and a relocation marks every place that calls it.
+pub struct Old {
+    pub code_len: u64
+    pub names: Vec<str>
+}
+
+priv struct Section { kind: u64, at: u64, len: u64, link: u64 }
+
+priv fn section(b: [u8], i: u64) -> Section fails { Error } {
+    let table = uint(b, 40, 8)?
+    if table > b.len() || i >= uint(b, 60, 2)? { fail .Truncated }
+    let h = table + i * 64
+    let s = Section { kind: uint(b, h + 4, 4)?, at: uint(b, h + 24, 8)?, len: uint(b, h + 32, 8)?, link: uint(b, h + 40, 4)? }
+    // Kind 8 is a section that takes no room in the file.
+    if s.kind != 8 && (s.at > b.len() || s.len > b.len() - s.at) { fail .Truncated }
+    s
+}
+
+/// The zero-terminated name at `at`, up to 64 bytes.
+priv fn name_at(b: [u8], strings: Section, at: u64) -> str fails { Error } {
+    if at >= strings.len { fail .Truncated }
+    let from = strings.at + at
+    let end = std.num.min(strings.at + strings.len, from + 64)
+    let to = from
+    while to < end && b[to] != 0 { to += 1 }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(b[from..to])
+    out.to_str() ?? ""
+}
+
+pub fn old(b: [u8]) -> Old fails { Error } {
+    let count = uint(b, 60, 2)?
+    let labels = section(b, uint(b, 62, 2)?)?
+    let table = uint(b, 40, 8)?
+    let found = Old { code_len: 0, names: Vec.new() }
+    let seen: Vec<u64> = Vec.new()
+    for i in 0..count {
+        let s = section(b, i)?
+        if s.kind == 1 && name_at(b, labels, uint(b, table + i * 64, 4)?)? == ".text" { found.code_len = s.len }
+        if s.kind != 9 { continue }
+        let symbols = section(b, s.link)?
+        if symbols.kind != 11 { continue }
+        let strings = section(b, symbols.link)?
+        for r in 0..s.len / 16 {
+            // The low half is the relocation's kind (10 is a call), the high half is the symbol.
+            if uint(b, s.at + r * 16 + 8, 4)? != 10 { continue }
+            let sym = uint(b, s.at + r * 16 + 12, 4)?
+            if sym >= symbols.len / 24 { fail .Truncated }
+            let at = symbols.at + sym * 24
+            // A symbol with a home section is one of the program's own functions.
+            if uint(b, at + 6, 2)? != 0 || seen.contains(sym) { continue }
+            seen.push(sym)
+            found.names.push(name_at(b, strings, uint(b, at, 4)?)?)
+        }
+    }
+    if found.code_len == 0 { fail .BadSegments }
+    found
 }
 
 priv fn push_segment(mut out: std.bytes.Bytes, flags: u32, at: u64, vaddr: u64, len: u64) {
@@ -110,6 +170,26 @@ pub fn seal(linked: [u8]) -> Vec<u8> fails { Error } {
     for _ in p.rodata_len..rodata { out.push_byte(0) }
     out.push_bytes(linked[p.code_at..p.code_at + p.code_len])
     std.bytes.Bytes.into_vec(move out)
+}
+
+test "old never traps, whatever the bytes" (seed: u64, mut random: std.Tape) {
+    // Two sections whose fields are small random numbers, so many of them point somewhere real.
+    let b: Vec<u8> = Vec.filled(64 + 3 * 64 + 200, 0)
+    for i in 64..b.len() { if random.pick(3) == 0 { b[i] = random.pick(256).to_u8() } }
+    b[40] = 64
+    b[60] = random.pick(5).to_u8()
+    b[62] = random.pick(5).to_u8()
+    for s in 0..3u64 {
+        let h = 64 + s * 64
+        for i in 4..48u64 { b[h + i] = 0 }
+        let kinds: [u8; 5] = [1, 9, 11, 8, 3]
+        b[h + 4] = kinds[random.pick(5)]
+        b[h + 24] = random.pick(256).to_u8()
+        b[h + 32] = random.pick(256).to_u8()
+        b[h + 40] = random.pick(4).to_u8()
+    }
+    let got = old(b) ?? Old { code_len: 0, names: [] }
+    assert got.code_len <= b.len()
 }
 
 test "parse never traps, whatever the bytes" (seed: u64, mut random: std.Tape) {
