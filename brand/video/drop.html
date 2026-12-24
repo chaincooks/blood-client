@@ -1,0 +1,47 @@
+<!doctype html><body style="margin:0"><canvas id="c"></canvas><script>
+const frag=`#version 300 es
+precision highp float; out vec4 o; uniform vec2 res, off; uniform float light, yaw, pitch, cuts; 
+float cone(vec3 p){ // smooth teardrop: radius^2 = A^2 (1-y^2)((1-y)/2)^m
+  const float H=1.36,A=1.30,m=1.15;float y=clamp(p.y/H,-1.02,.9995),r2=dot(p.xz,p.xz),u=max((1.-y)*.5,1e-4),q=pow(u,m);
+  float g=A*A*(1.-y*y)*q,dg=A*A*(-2.*y*q-(1.-y*y)*m*.5*q/u)/H;
+  float d=(r2-g)/sqrt(4.*r2+dg*dg+.02);return max(d,abs(p.y)-H*1.0);}
+float smax(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return max(a,b)+h*h*k*.25;}
+float slot(vec3 p,float y){float in_=.02+.42*(p.y-y);
+  return max(abs(p.y-y)-.082,(in_-p.x)*.87);}
+float map(vec3 p){float d=cone(p);if(cuts>.5){float s=min(slot(p,.16),min(slot(p,-.29),slot(p,-.74)));d=smax(d,-s,.075);}return d;}
+vec3 nor(vec3 p){vec2 e=vec2(.0009,-.0009);return normalize(e.xyy*map(p+e.xyy)+e.yyx*map(p+e.yyx)+e.yxy*map(p+e.yxy)+e.xxx*map(p+e.xxx));}
+float box(vec3 d,vec3 c,vec3 u,vec3 v,vec2 s,float f){vec3 n=normalize(c);float t=dot(d,n);if(t<=0.)return 0.;vec3 q=d/t*length(c)-c;vec2 a=abs(vec2(dot(q,u),dot(q,v)))-s;return smoothstep(f,-f,max(a.x,a.y));}
+vec3 env(vec3 d){float e=0.;
+  float g=smoothstep(-1.,1.,d.y);
+  e+=box(d,vec3(-3.6,1.2,1.5),normalize(vec3(1.5,0,3.6)),vec3(0,1,0),vec2(.55,3.6),.5)*2.6*(.15+.85*smoothstep(-.55,.75,d.y));
+  e+=box(d,vec3(3.4,.4,-2.6),normalize(vec3(2.6,0,3.4)),vec3(0,1,0),vec2(.8,4.),.35)*5.*(.25+.75*g);
+  e+=box(d,vec3(-3.2,-.4,-3.2),normalize(vec3(-3.2,0,3.2)),vec3(0,1,0),vec2(.6,3.6),.4)*2.4;
+  e+=box(d,vec3(.5,5.,1.),vec3(1,0,0),normalize(vec3(0,-.2,1)),vec2(2.4,1.1),1.1)*mix(.12,.5,light);
+  return vec3(e+mix(.004,.16,light)*(.4+.6*g));}
+float ao(vec3 p,vec3 n){float s=0.,w=1.;for(int i=1;i<6;i++){float h=.05*float(i);s+=w*(h-map(p+n*h));w*=.72;}return clamp(1.-1.7*s,0.,1.);}
+vec3 shade(vec3 ro,vec3 rd,vec3 p){vec3 n=nor(p),v=-rd,r=reflect(rd,n);float nv=max(dot(n,v),0.),F=.045+.955*pow(1.-nv,5.);float a=ao(p,n);
+  // light entering the body: thin parts and the side away from the key glow
+  vec3 k=normalize(vec3(-.8,.45,.55)),b=normalize(vec3(.85,.2,-.45));
+  float th=0.;vec3 q=p+rd*.01;for(int i=0;i<64;i++){q+=rd*.05;if(map(q)<0.)th+=.05;}
+  vec3 ab=exp(-th*vec3(.95,6.,5.5));
+  float dif=pow(max(dot(n,k)*.62+.38,0.),2.6),bk=pow(max(dot(n,b),0.),1.5);
+  // Light pools low inside the drop, opposite the key, the way it does in a glass bead.
+  float pool=exp(-dot(p-vec3(.42,-.72,.2),p-vec3(.42,-.72,.2))*1.5);
+  vec3 body=vec3(.34,.004,.010)*dif+vec3(.55,.010,.016)*pool*1.5+vec3(.42,.006,.012)*bk*.5+ab*vec3(.8,.035,.03)*.38+mix(vec3(.018,.0,.001),vec3(.16,.004,.008),light);
+  body*=mix(.18,1.,a);
+  float occ=1.;{float t=.03;for(int i=0;i<22;i++){float d=map(p+n*.01+r*t);if(d<.002){occ=.12;break;}t+=d;if(t>3.)break;}}
+  return body*mix(.36,.95,light)+env(r)*F*1.15*occ+env(r)*.012*occ;}
+void main(){vec3 c=vec3(0);float al=0.;const int N=3;for(int y=0;y<N;y++)for(int x=0;x<N;x++){
+  vec2 u=((gl_FragCoord.xy+off+(vec2(x,y)+.5)/float(N)-.5)*2.-res)/res.y;
+  float cy=cos(yaw),sy=sin(yaw),cp=cos(pitch),sp=sin(pitch);vec3 ro=vec3(0,0,9.),rd=normalize(vec3(u*.182,-1.));
+  mat3 R=mat3(cy,0,-sy,0,1,0,sy,0,cy)*mat3(1,0,0,0,cp,sp,0,-sp,cp);ro=R*ro;rd=R*rd;
+  float t=6.5;bool hit=false;for(int i=0;i<320;i++){float d=map(ro+rd*t);if(d<.0006){hit=true;break;}t+=d*.6;if(t>12.)break;}
+  if(hit){vec3 q=shade(ro,rd,ro+rd*t);q=(q*(2.51*q+.03))/(q*(2.43*q+.59)+.14);c+=pow(clamp(q,0.,1.),vec3(1./2.2));al+=1.;}}
+  c/=9.;al/=9.;o=vec4(c,al);}`
+window.draw=(W,H,p)=>{const c=document.getElementById('c');c.width=W;c.height=H;const g=c.getContext('webgl2',{premultipliedAlpha:true,preserveDrawingBuffer:true});if(!g)return'no webgl2';
+const sh=(t,s)=>{const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);if(!g.getShaderParameter(x,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(x));return x},P=g.createProgram();
+g.attachShader(P,sh(g.VERTEX_SHADER,`#version 300 es
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`));g.attachShader(P,sh(g.FRAGMENT_SHADER,frag));g.linkProgram(P);g.useProgram(P);
+const u=(n)=>g.getUniformLocation(P,n);g.uniform2f(u('res'),W,H);g.uniform2f(u('off'),0,0);for(const k of['light','yaw','pitch','cuts'])g.uniform1f(u(k),p[k]);
+g.viewport(0,0,W,H);g.enable(g.SCISSOR_TEST);const T=200;for(let y=0;y<H;y+=T)for(let x=0;x<W;x+=T){g.scissor(x,y,T,T);g.drawArrays(g.TRIANGLES,0,3);g.finish()}return c.toDataURL('image/png')}
+</script>
