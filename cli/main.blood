@@ -85,7 +85,7 @@ priv fn setup() needs { Tools } fails { Stop } {
     try { std.sys.Fs.make_dir_all(root)? } catch { e => fail io(e, "making $root") }
     say("Downloading $file from anza-xyz/platform-tools...")
     // `-C -` carries on from a partial file, both on a retry and the next time `setup` runs.
-    let _ = run("curl", ["-fsSL", "--retry", "8", "--retry-all-errors", "-C", "-", "-o", "$root/$file.part", "https://github.com/anza-xyz/platform-tools/releases/download/$TOOLS/$file"], "downloading (run `bloodsol setup` again to carry on)")?
+    let _ = run("curl", ["-fsSL", "--retry", "8", "--retry-all-errors", "--speed-limit", "1000", "--speed-time", "30", "-C", "-", "-o", "$root/$file.part", "https://github.com/anza-xyz/platform-tools/releases/download/$TOOLS/$file"], "downloading (run `bloodsol setup` again to carry on)")?
     try { std.sys.Fs.rename("$root/$file.part", "$root/$file")? } catch { e => fail io(e, "saving the download") }
     let sum = run("shasum", ["-a", "256", "$root/$file"], "checking the download")?
     if !sum.starts_with(want) {
