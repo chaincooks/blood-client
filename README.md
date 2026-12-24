@@ -135,7 +135,7 @@ Mainnet stopped accepting new v0 to v2 programs, so Blood Client only builds v3.
 | `brand/` | Logo, colours, social images and voice |
 | `tests/` | VM and CLI tests: `cd tests && npm install && ./run.sh` |
 
-To run the site and its editor on your computer, use `node server/dev.mjs` and open http://127.0.0.1:8931. The compile service runs the code it's given, so only use it on your own code, or inside a disposable machine. After changing an example, run `node tests/examples.mjs`; add `--check` to build and test them all.
+To run the site and its editor on your computer, use `node server/dev.mjs` and open http://127.0.0.1:8931. The compile service runs the code it's given, so only use it on your own code, or inside a disposable machine. The public site does the second: `server/api/build.js` starts a new machine for every request, with no network. After changing an example, run `node tests/examples.mjs`; add `--check` to build and test them all.
 
 To rebuild the site's inspector you need a Clang with WebAssembly support and a `wasm-ld` of the same version:
 

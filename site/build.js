@@ -84,7 +84,7 @@ const mistakes = (list) => make('ul', { className: 'mistakes' }, ...list.map((p)
 async function work(kind) {
   if (busy) return
   busy = true; $('compile').disabled = $('test').disabled = true; files[tab] = box.value; out.classList.add('busy')
-  say(make('h2', {}, kind === 'build' ? 'Compiling…' : 'Testing…'), make('p', {}, kind === 'build' ? 'This usually takes a second or two.' : 'Trying random accounts, signatures and numbers.'))
+  say(make('h2', {}, kind === 'build' ? 'Compiling…' : 'Testing…'), make('p', {}, kind === 'build' ? 'This usually takes a few seconds.' : 'Trying random accounts, signatures and numbers.'))
   try {
     let r
     try {
