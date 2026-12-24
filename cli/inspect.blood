@@ -1,0 +1,128 @@
+/// Reads a program's code and says what it can do.
+namespace bloodsol.inspect
+
+/// Every syscall in Agave 4.x that a program can import, by name. v3 code calls each one by the
+/// Murmur3 hash of its name.
+priv const NAMES: [str; 38] = [
+    "abort", "sol_panic_", "sol_log_", "sol_log_64_", "sol_log_compute_units_", "sol_log_pubkey", "sol_log_data",
+    "sol_create_program_address", "sol_try_find_program_address", "sol_sha256", "sol_keccak256", "sol_blake3",
+    "sol_secp256k1_recover", "sol_poseidon", "sol_curve_validate_point", "sol_curve_group_op",
+    "sol_curve_multiscalar_mul", "sol_curve_decompress", "sol_curve_pairing_map", "sol_alt_bn128_group_op",
+    "sol_alt_bn128_compression", "sol_big_mod_exp", "sol_get_clock_sysvar", "sol_get_epoch_schedule_sysvar",
+    "sol_get_rent_sysvar", "sol_get_last_restart_slot", "sol_get_epoch_rewards_sysvar", "sol_get_sysvar",
+    "sol_get_epoch_stake", "sol_get_fees_sysvar", "sol_memcpy_", "sol_memmove_", "sol_memcmp_", "sol_memset_",
+    "sol_invoke_signed_c", "sol_invoke_signed_rust", "sol_set_return_data", "sol_get_return_data",
+]
+priv const MORE: [str; 3] = ["sol_get_stack_height", "sol_get_processed_sibling_instruction", "sol_remaining_compute_units"]
+
+priv const OP_CALL: u8 = 0x85
+
+pub struct Report {
+    pub version: u64
+    pub size: u64
+    pub hash: str
+    pub instructions: u64
+    pub calls: u64
+    pub syscalls: Vec<str>
+    /// Syscall hashes with no known name.
+    pub unknown: u64
+}
+
+@overflow(wrap)
+priv fn rotl(x: u32, k: u32) -> u32 { (x << k) | (x >> (32 - k)) }
+
+@overflow(wrap)
+priv fn scramble(k: u32) -> u32 { rotl(k * 0xcc9e2d51, 15) * 0x1b873593 }
+
+/// Murmur3 (32-bit, seed 0).
+@overflow(wrap)
+pub fn murmur3(b: [u8]) -> u32 {
+    let h: u32 = 0
+    let blocks = b.len() / 4
+    for i in 0..blocks {
+        let k: u32 = 0
+        for j in 0..4u64 { k = k | (b[i * 4 + j].to_u32() << (8 * j).to_u32()) }
+        h = rotl(h ^ scramble(k), 13) * 5 + 0xe6546b64
+    }
+    let tail: u32 = 0
+    for j in blocks * 4..b.len() { tail = tail | (b[j].to_u32() << (8 * (j - blocks * 4)).to_u32()) }
+    h = h ^ scramble(tail) ^ b.len().to_u32()
+    h = (h ^ (h >> 16)) * 0x85ebca6b
+    h = (h ^ (h >> 13)) * 0xc2b2ae35
+    h ^ (h >> 16)
+}
+
+pub fn hex(b: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(b.len() * 2)
+    for x in b {
+        out.push_byte(std.enc.hex_digit_lower((x >> 4).to_u64()))
+        out.push_byte(std.enc.hex_digit_lower((x & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// Syscalls that read the clock or other cluster state.
+priv const CLUSTER: [str; 8] = [
+    "sol_get_clock_sysvar", "sol_get_epoch_schedule_sysvar", "sol_get_rent_sysvar", "sol_get_last_restart_slot",
+    "sol_get_epoch_rewards_sysvar", "sol_get_sysvar", "sol_get_epoch_stake", "sol_get_fees_sysvar",
+]
+
+/// A program's blood type: `A` if it can call other programs, `B` if it asks the runtime for the
+/// clock or other cluster state, `AB` for both, `O` for neither. Empty if the code can't be read.
+/// It describes a program. It isn't a safety rating.
+pub fn Report.blood_type(r: Report) -> str {
+    if r.version < 3 { return "" }
+    let a = r.syscalls.contains("sol_invoke_signed_c") || r.syscalls.contains("sol_invoke_signed_rust")
+    let b = false
+    for s in CLUSTER { if r.syscalls.contains(s) { b = true } }
+    if a && b { "AB" } else if a { "A" } else if b { "B" } else { "O" }
+}
+
+/// Deployed programs carry zero padding. Drop it, the way `solana-verify` does, so a file and its
+/// on-chain copy hash the same.
+pub fn trim_zeros(b: [u8]) -> [u8] from { b } {
+    let n = b.len()
+    while n > 0 && b[n - 1] == 0 { n -= 1 }
+    b[0..n]
+}
+
+pub fn report(bytes: [u8]) -> Report fails { bloodsol.elf.Error } {
+    let p = bloodsol.elf.parse(bytes)?
+    let digest = std.crypto.sha256(trim_zeros(bytes))
+    let r = Report {
+        version: p.version, size: bytes.len(), hash: hex(digest),
+        instructions: p.code_len / 8, calls: 0, syscalls: Vec.new(), unknown: 0,
+    }
+    if p.version < 3 { return r }
+    let used: Vec<u32> = Vec.new()
+    for i in 0..p.code_len / 8 {
+        let at = p.code_at + i * 8
+        if bytes[at] != OP_CALL { continue }
+        // Source register 0 marks a syscall; 1 marks a call inside the program.
+        if bytes[at + 1] >> 4 != 0 { r.calls += 1; continue }
+        let id = bloodsol.elf.uint(bytes, at + 4, 4)?.to_u32()
+        if !used.contains(id) { used.push(id) }
+    }
+    r.unknown = used.len()
+    for name in NAMES { if used.contains(murmur3(name)) { r.syscalls.push(name.clone()); r.unknown -= 1 } }
+    for name in MORE { if used.contains(murmur3(name)) { r.syscalls.push(name.clone()); r.unknown -= 1 } }
+    r
+}
+
+test "blood types follow the syscalls" {
+    let r = Report { version: 3, size: 0, hash: "", instructions: 0, calls: 0, syscalls: ["sol_log_"], unknown: 0 }
+    assert r.blood_type() == "O"
+    r.syscalls.push("sol_get_clock_sysvar")
+    assert r.blood_type() == "B"
+    r.syscalls.push("sol_invoke_signed_c")
+    assert r.blood_type() == "AB"
+    r.version = 0
+    assert r.blood_type() == ""
+}
+
+test "murmur3 matches Solana's syscall ids" {
+    assert murmur3("sol_log_") == 0x207559bd
+    assert murmur3("abort") == 0xb6fc1a11
+    assert murmur3("sol_invoke_signed_c") == 0xa22b9c85
+    assert murmur3("") == 0
+}

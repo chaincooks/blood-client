@@ -1,0 +1,7 @@
+/// The inspector on the BloodSol site: `bloodsol.inspect`, compiled to WebAssembly.
+Package {
+    name: "web"
+    entry: "web.main"
+    deps: [Dep { name: "bloodsol", source: .Path { path: "../cli" }, caps: [] }]
+    ffi: Ffi { symbols: ["inspect"] }
+}

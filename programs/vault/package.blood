@@ -1,0 +1,6 @@
+Package {
+    name: "vault"
+    entry: "vault.main"
+    deps: [Dep { name: "sol", source: .Path { path: "../../sdk" }, allow_ffi: true }]
+    ffi: Ffi { symbols: ["program"] }
+}

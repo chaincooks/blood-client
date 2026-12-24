@@ -1,0 +1,103 @@
+/// Retargets the LLVM IR that `blood build --emit ir` writes from Linux to Solana's VM.
+namespace bloodsol.ir
+
+priv const LAYOUT: str = "target datalayout = \"e-m:e-p:64:64-i64:64-n32:64-S128\""
+priv const TRIPLE: str = "target triple = \"sbf-solana-solana\""
+priv const TLS_CALL: str = "ptr @llvm.threadlocal.address"
+
+/// Rewrites one module. The VM has one thread and no relocations, so thread-locals become plain
+/// globals and each trap site points straight at its function's name. `small` trades speed for
+/// size.
+pub fn retarget(text: str, small: bool) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 1024)
+    for line in std.text.split_views(text, "\n") {
+        push_line(mut out, line, small)
+        out.push_byte('\n')
+    }
+    out.to_str() ?? ""
+}
+
+priv fn push_line(mut out: std.bytes.Bytes, line: view str, small: bool) {
+    if line.starts_with("target datalayout") { out.push_str(LAYOUT); return }
+    if line.starts_with("target triple") { out.push_str(TRIPLE); return }
+    if line.starts_with("@.site_.fn_") && line.contains("constant { i32, i32 }") {
+        push_site(mut out, line)
+        return
+    }
+    if line.starts_with("define ") {
+        let packed = line.to_owned().replace(" align 64 #", " #")
+        out.push_str(if small { packed.replace(" inlinehint ", " ") } else { packed })
+        return
+    }
+    if small && line.starts_with("attributes #0 = {") {
+        out.push_str("attributes #0 = { optsize")
+        out.push_str(line["attributes #0 = {".len()..line.len()])
+        return
+    }
+    if !line.starts_with("declare") && line.contains(TLS_CALL) {
+        push_tls(mut out, line)
+        return
+    }
+    let tls = line.find("thread_local(") ?? line.len()
+    if tls < line.len() {
+        let close = line.find_from(") ", tls) ?? tls
+        out.push_str(line[0..tls])
+        out.push_str(line[close + 2..line.len()])
+        return
+    }
+    out.push_str(line)
+}
+
+/// `%x = call ptr @llvm.threadlocal.address.p0(ptr nonnull @g)` becomes the address of `@g`.
+priv fn push_tls(mut out: std.bytes.Bytes, line: view str) {
+    let call = line.find("call ") ?? 0
+    let open = line.find_from("(", line.find(TLS_CALL) ?? 0) ?? 0
+    let sym = line.find_from("@", open) ?? 0
+    let end = line.find_from(")", sym) ?? line.len()
+    out.push_str(line[0..call])
+    out.push_str("getelementptr i8, ptr ")
+    out.push_str(line[sym..end])
+    out.push_str(", i64 0")
+}
+
+/// Blood stores a trap site as `{ offset to name, expression }`. The offset needs a relocation
+/// this VM doesn't have, so store the address: `{ ptr @.fn_HASH, i32 N }`.
+priv fn push_site(mut out: std.bytes.Bytes, line: view str) {
+    let name_end = line.find(" = ") ?? 0
+    let id_at = last_index(line[0..name_end], '_')
+    out.push_str(line[0..name_end])
+    out.push_str(" = linkonce hidden constant { ptr, i32 } { ptr @")
+    out.push_str(line["@.site_".len()..id_at])
+    out.push_str(", i32 ")
+    out.push_str(line[id_at + 1..name_end])
+    out.push_str(" }")
+}
+
+priv fn last_index(s: view str, b: u8) -> u64 {
+    let at = s.len()
+    for i in 0..s.len() { if s.byte(i) == b { at = i } }
+    at
+}
+
+/// Keeps only the function names a trap prints. The rest of that module starts a normal process.
+pub fn names_only(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("$LAYOUT\n$TRIPLE\n")
+    for line in std.text.split_views(text, "\n") {
+        if line.starts_with("@.fn_") && !line.contains(" = external ") {
+            out.push_str(line.to_owned().replace(", section \".blood_blame\"", ""))
+            out.push_byte('\n')
+        }
+    }
+    out.to_str() ?? ""
+}
+
+test "a trap site points at its function's name" {
+    let got = retarget("@.site_.fn_ab12_-1 = linkonce hidden constant { i32, i32 } { i32 trunc (i64 0 to i32), i32 -1 }", false)
+    assert got == "@.site_.fn_ab12_-1 = linkonce hidden constant { ptr, i32 } { ptr @.fn_ab12, i32 -1 }\n"
+}
+
+test "thread-locals become globals" {
+    assert retarget("@a = external thread_local(initialexec) global i64", false) == "@a = external global i64\n"
+    assert retarget("  %b = call ptr @llvm.threadlocal.address.p0(ptr nonnull @a)", false) == "  %b = getelementptr i8, ptr @a, i64 0\n"
+}

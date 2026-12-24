@@ -1,0 +1,6 @@
+/// `sol`: write Solana programs in Blood.
+Package {
+    name: "sol"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["bsol_*"] }
+}

@@ -1,0 +1,1 @@
+Workspace { members: ["sdk", "cli", "web", "programs/*"], toolchain: "0.0.21" }

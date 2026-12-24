@@ -1,0 +1,49 @@
+/// Solana's syscalls as a Blood service. On chain, `Chain` answers these calls. In tests,
+/// `sol.testing.Local` does, so the code you test is the code you ship.
+namespace sol
+
+pub service Sys {
+    /// Writes a line to the transaction log.
+    fn log(msg: [u8]);
+    /// Logs five numbers, the way `sol_log_64` does.
+    fn log_u64(a: u64, b: u64, c: u64, d: u64, e: u64);
+    /// The cluster's clock, in Unix seconds.
+    fn unix_time() -> i64;
+    /// Derives the program address for `seeds` (see `Seeds`) into `out`. Returns 0 on success.
+    fn derive(seeds: [u8], program: [u8], mut out: [u8]) -> u64;
+    /// System-program transfer between two account records. Returns 0 on success.
+    fn transfer(mut mem: [u8], from: u64, to: u64, lamports: u64, seeds: [u8]) -> u64;
+    /// Creates a program-derived account owned by `owner`. It works even if someone has already
+    /// sent lamports to the address. Returns 0 on success.
+    fn create(mut mem: [u8], payer: u64, fresh: u64, lamports: u64, space: u64, owner: [u8], seeds: [u8]) -> u64;
+    /// Calls the program at account record `program` with up to 16 accounts. `flags[i]` is
+    /// `SIGNER`, `WRITABLE`, both added together, or 0. Returns 0 on success.
+    ///
+    /// Check the program's address first: whoever sends the transaction picks its accounts.
+    fn invoke(mut mem: [u8], program: u64, accounts: [u64], flags: [u8], data: [u8], seeds: [u8]) -> u64;
+}
+
+pub const SIGNER: u8 = 1
+pub const WRITABLE: u8 = 2
+
+/// The syscalls themselves, in `runtime/rt.c`.
+pub extern service Host {
+    fn log(msg: [u8]) = "bsol_log";
+    fn log_u64(a: u64, b: u64, c: u64, d: u64, e: u64) = "bsol_log_u64";
+    fn unix_time() -> i64 = "bsol_unix_time";
+    fn derive(seeds: [u8], program: [u8], mut out: [u8]) -> u64 = "bsol_derive";
+    fn transfer(mut mem: [u8], from: u64, to: u64, lamports: u64, seeds: [u8]) -> u64 = "bsol_transfer";
+    fn create(mut mem: [u8], payer: u64, fresh: u64, lamports: u64, space: u64, owner: [u8], seeds: [u8]) -> u64 = "bsol_create";
+    fn invoke(mut mem: [u8], program: u64, accounts: [u64], flags: [u8], data: [u8], seeds: [u8]) -> u64 = "bsol_invoke";
+}
+
+/// `Sys` on a real cluster. A program's entry provides it: `provide { sol.Host, sol.Chain }`.
+pub layer Chain: Sys needs { Host } {
+    fn log(msg: [u8]) { Host.log(msg) }
+    fn log_u64(a: u64, b: u64, c: u64, d: u64, e: u64) { Host.log_u64(a, b, c, d, e) }
+    fn unix_time() -> i64 { Host.unix_time() }
+    fn derive(seeds: [u8], program: [u8], mut out: [u8]) -> u64 { Host.derive(seeds, program, mut out) }
+    fn transfer(mut mem: [u8], from: u64, to: u64, lamports: u64, seeds: [u8]) -> u64 { Host.transfer(mut mem, from, to, lamports, seeds) }
+    fn create(mut mem: [u8], payer: u64, fresh: u64, lamports: u64, space: u64, owner: [u8], seeds: [u8]) -> u64 { Host.create(mut mem, payer, fresh, lamports, space, owner, seeds) }
+    fn invoke(mut mem: [u8], program: u64, accounts: [u64], flags: [u8], data: [u8], seeds: [u8]) -> u64 { Host.invoke(mut mem, program, accounts, flags, data, seeds) }
+}

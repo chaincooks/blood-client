@@ -1,0 +1,60 @@
+/// A counter only its authority can move.
+///
+/// Data: `[0]` 1 once set up, `[8..40]` the authority, `[40..48]` the count.
+namespace counter
+
+priv const READY: u64 = 0
+priv const AUTHORITY: u64 = 8
+priv const COUNT: u64 = 40
+
+/// `[0]`. Accounts: counter (writable), authority (signer).
+priv fn init(mut mem: [u8], tx: sol.Tx) fails { sol.Error } {
+    let c = tx.account(0)?
+    let authority = tx.account(1)?
+    c.require_owner(mem, tx.program(mem))?
+    // Without this, anyone could claim a counter that was created but not set up yet.
+    c.require_signer(mem)?
+    authority.require_signer(mem)?
+    if c.read_u8(mem, READY)? != 0 { fail .AlreadyInitialized }
+    c.write_u8(mut mem, READY, 1)?
+    c.write_key_of(mut mem, AUTHORITY, authority)?
+    c.write_u64(mut mem, COUNT, 0)?
+}
+
+/// `[1, by: u64]`. Accounts: counter (writable), authority (signer).
+priv fn increment(mut mem: [u8], tx: sol.Tx) fails { sol.Error } {
+    let c = tx.account(0)?
+    let authority = tx.account(1)?
+    c.require_owner(mem, tx.program(mem))?
+    authority.require_signer(mem)?
+    if c.read_u8(mem, READY)? != 1 { fail .NotInitialized }
+    if !sol.same_key(c.read_key(mem, AUTHORITY)?, authority.key(mem)) { fail .WrongAuthority }
+    let next = sol.add(c.read_u64(mem, COUNT)?, tx.arg_u64(mem, 1)?)?
+    c.write_u64(mut mem, COUNT, next)?
+}
+
+priv fn route(mut mem: [u8], tx: sol.Tx) fails { sol.Error } {
+    match tx.tag(mem)? {
+        0 => init(mut mem, tx)?,
+        1 => increment(mut mem, tx)?,
+        _ => fail .BadInstruction,
+    }
+}
+
+/// Runs one instruction and returns its exit code. Tests call this.
+pub fn process(mut mem: [u8], accounts: [u64], at: [u64]) -> u64 {
+    try { route(mut mem, sol.Tx.open(accounts, at))?; 0 } catch { e => e.code() }
+}
+
+/// What the chain calls.
+@export("program")
+pub fn program(mut mem: [u8], accounts: [u64], at: [u64]) -> u64 {
+    process(mut mem, accounts, at)
+}
+
+/// Never runs on chain. `bloodsol build` starts here to find `program`.
+pub fn main() -> u8 {
+    let none: [u64; 0] = []
+    let mem: [u8; 0] = []
+    program(mut mem, none, none).to_u8()
+}

@@ -1,0 +1,109 @@
+/// SPL Token: read token accounts, and move, mint, burn and close them.
+///
+/// This is the original token program only. Token-2022 accounts are refused, because its
+/// extensions can change what a transfer does (a fee can make less arrive than you sent).
+namespace sol.token
+
+/// TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA
+pub const PROGRAM: [u8; 32] = [
+    6, 221, 246, 225, 215, 101, 161, 147, 217, 203, 225, 70, 206, 235, 121, 172,
+    28, 180, 133, 237, 95, 91, 55, 145, 58, 140, 245, 133, 126, 255, 0, 169,
+]
+
+/// Bytes in a token account and in a mint.
+pub const ACCOUNT_LEN: u64 = 165
+pub const MINT_LEN: u64 = 82
+
+pub fn is_program(key: [u8]) -> bool { sol.same_key(key, PROGRAM) }
+
+/// A token account that belongs to the real token program and is set up. `open` is the only way to
+/// get one, so a made-up account can't reach the functions below.
+@derive(Copy, Eq)
+pub struct Tokens { at: u64 }
+
+pub fn open(mem: [u8], a: sol.Account) -> Tokens fails { sol.Error } {
+    a.require_owner(mem, PROGRAM)?
+    if a.data_len(mem) != ACCOUNT_LEN { fail .BadData }
+    if a.read_u8(mem, 108)? == 0 { fail .NotInitialized }
+    Tokens { at: a.at }
+}
+
+pub fn Tokens.account(t: Tokens) -> sol.Account { sol.Account { at: t.at } }
+pub fn Tokens.amount(t: Tokens, mem: [u8]) -> u64 { sol.load_u64(mem, t.at + 88 + 64) }
+pub fn Tokens.mint(t: Tokens, mem: [u8]) -> [u8] from { mem } { mem[t.at + 88..t.at + 120] }
+/// Who may spend these tokens. (`Account.owner` is the token program.)
+pub fn Tokens.holder(t: Tokens, mem: [u8]) -> [u8] from { mem } { mem[t.at + 120..t.at + 152] }
+
+pub fn Tokens.require_mint(t: Tokens, mem: [u8], mint: [u8]) fails { sol.Error } {
+    if !sol.same_key(t.mint(mem), mint) { fail .WrongMint }
+}
+
+pub fn Tokens.require_holder(t: Tokens, mem: [u8], holder: [u8]) fails { sol.Error } {
+    if !sol.same_key(t.holder(mem), holder) { fail .WrongAuthority }
+}
+
+/// Fails unless `a` is a mint that belongs to the real token program.
+pub fn require_mint(mem: [u8], a: sol.Account) fails { sol.Error } {
+    a.require_owner(mem, PROGRAM)?
+    if a.data_len(mem) != MINT_LEN { fail .BadData }
+    if a.read_u8(mem, 45)? != 1 { fail .NotInitialized }
+}
+
+pub fn supply(mem: [u8], mint: sol.Account) -> u64 fails { sol.Error } { require_mint(mem, mint)?; mint.read_u64(mem, 36)? }
+pub fn decimals(mem: [u8], mint: sol.Account) -> u8 fails { sol.Error } { require_mint(mem, mint)?; mint.read_u8(mem, 44)? }
+
+priv fn call(mut mem: [u8], program: sol.Account, accounts: [u64], flags: [u8], data: [u8], seeds: [u8]) needs { sol.Sys } fails { sol.Error } {
+    program.require_key(mem, PROGRAM)?
+    if sol.Sys.invoke(mut mem, program.at, accounts, flags, data, seeds) != 0 { fail .CallFailed }
+}
+
+priv fn call_amount(mut mem: [u8], program: sol.Account, tag: u8, a: u64, b: u64, authority: sol.Account, amount: u64, seeds: [u8]) needs { sol.Sys } fails { sol.Error } {
+    let data: [u8; 9] = [tag; 9]
+    sol.store_u64(mut data, 1, amount)
+    let who: [u64; 3] = [a, b, authority.at]
+    let flags: [u8; 3] = [sol.WRITABLE, sol.WRITABLE, sol.SIGNER]
+    call(mut mem, program, who, flags, data, seeds)?
+}
+
+/// Moves `amount` from `from` to `to`. `authority` holds `from`, and either signed the transaction
+/// (pass no seeds) or is this program's own address (pass the seeds that derive it).
+///
+/// Fails unless `to` ends up with exactly `amount` more. That catches paying an account from
+/// itself, which the token program accepts without moving anything.
+pub fn transfer(mut mem: [u8], program: sol.Account, from: Tokens, to: Tokens, authority: sol.Account, amount: u64, seeds: [u8]) needs { sol.Sys } fails { sol.Error } {
+    let want = sol.add(to.amount(mem), amount)?
+    call_amount(mut mem, program, 3, from.at, to.at, authority, amount, seeds)?
+    if to.amount(mem) != want { fail .CallFailed }
+}
+
+/// Mints `amount` new tokens to `to`.
+pub fn mint_to(mut mem: [u8], program: sol.Account, mint: sol.Account, to: Tokens, authority: sol.Account, amount: u64, seeds: [u8]) needs { sol.Sys } fails { sol.Error } {
+    call_amount(mut mem, program, 7, mint.at, to.at, authority, amount, seeds)?
+}
+
+/// Destroys `amount` of the tokens in `from`.
+pub fn burn(mut mem: [u8], program: sol.Account, from: Tokens, mint: sol.Account, authority: sol.Account, amount: u64, seeds: [u8]) needs { sol.Sys } fails { sol.Error } {
+    call_amount(mut mem, program, 8, from.at, mint.at, authority, amount, seeds)?
+}
+
+/// Closes an empty token account and sends its lamports to `to`.
+pub fn close(mut mem: [u8], program: sol.Account, tokens: Tokens, to: sol.Account, authority: sol.Account, seeds: [u8]) needs { sol.Sys } fails { sol.Error } {
+    let data: [u8; 1] = [9]
+    let who: [u64; 3] = [tokens.at, to.at, authority.at]
+    let flags: [u8; 3] = [sol.WRITABLE, sol.WRITABLE, sol.SIGNER]
+    call(mut mem, program, who, flags, data, seeds)?
+}
+
+/// Creates a token account at one of this program's own addresses, held by `holder`. `seeds` derive
+/// `fresh`. `lamports` has to cover rent.
+pub fn create(mut mem: [u8], program: sol.Account, payer: sol.Account, fresh: sol.Account, mint: sol.Account, holder: sol.Account, lamports: u64, seeds: [u8]) -> Tokens needs { sol.Sys } fails { sol.Error } {
+    require_mint(mem, mint)?
+    if sol.Sys.create(mut mem, payer.at, fresh.at, lamports, ACCOUNT_LEN, PROGRAM, seeds) != 0 { fail .CallFailed }
+    let data: [u8; 33] = [18; 33]
+    for i in 0..32u64 { data[1 + i] = mem[holder.at + 8 + i] }
+    let who: [u64; 2] = [fresh.at, mint.at]
+    let flags: [u8; 2] = [sol.WRITABLE, 0]
+    let none: [u8; 0] = []
+    call(mut mem, program, who, flags, data, none)?
+    open(mem, fresh)?
+}

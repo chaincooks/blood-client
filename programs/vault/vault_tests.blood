@@ -1,0 +1,113 @@
+namespace vault
+
+priv const START: u64 = 1_800_000_000
+priv const OWNER_AT: u64 = 0
+priv const VAULT_AT: u64 = 1
+priv const THIEF_AT: u64 = 3
+priv const FAKE_AT: u64 = 4
+
+/// Accounts: 0 the owner, 1 their vault address, 2 the system program, 3 a thief, 4 a fake vault
+/// that names the thief as owner but belongs to another program.
+priv fn world(held: u64) -> sol.testing.World {
+    let program = sol.testing.key(1000)
+    let system: Vec<u8> = Vec.filled(32, 0)
+    let none: Vec<u8> = []
+    let owner = sol.testing.key(1)
+    let s = sol.Seeds.new()
+    let _ = try s.add(b"vault")
+    let _ = try s.add(owner)
+    let _ = try s.add_u8(255)
+    let home = sol.testing.derive(s.bytes(), program)
+    let fake: Vec<u8> = Vec.filled(48, 0)
+    fake[0] = 1
+    let thief = sol.testing.key(3)
+    for i in 0..32u64 { fake[8 + i] = thief[i] }
+
+    let w = sol.testing.World.new(program)
+    let _ = w.add(owner, system, 10_000, none, true, true)
+    let _ = w.add(home, system, held, none, false, true)
+    let _ = w.add(system, sol.testing.key(9), 1, none, false, false)
+    let _ = w.add(thief, system, 10_000, none, true, true)
+    let _ = w.add(sol.testing.key(4), sol.testing.key(77), 5_000, fake, false, true)
+    w
+}
+
+priv fn call(mut w: sol.testing.World, now: u64, data: Vec<u8>, a: u64, b: u64) -> sol.testing.Outcome {
+    let program = w.program.clone()
+    provide { sol.Sys = sol.testing.Local(now.to_i64(), program) } {
+        w.run(data, { mut mem, accounts, at =>
+            let picked: [u64; 3] = [accounts[a], accounts[b], accounts[2]]
+            process(mut mem, picked, at)
+        })
+    }
+}
+
+priv fn opening(unlocks: u64, lamports: u64, bump: u8) -> Vec<u8> {
+    let d: Vec<u8> = Vec.filled(18, 0)
+    sol.store_u64(mut d, 1, unlocks)
+    sol.store_u64(mut d, 9, lamports)
+    d[17] = bump
+    d
+}
+
+priv fn deposit_of(lamports: u64) -> Vec<u8> {
+    let d: Vec<u8> = Vec.filled(9, 1)
+    sol.store_u64(mut d, 1, lamports)
+    d
+}
+
+test "the owner gets everything back, once it unlocks" {
+    let w = world(0)
+    assert call(mut w, START, opening(START + 60, 4_000, 255), OWNER_AT, VAULT_AT) == .Ok
+    assert call(mut w, START, deposit_of(500), THIEF_AT, VAULT_AT) == .Ok
+    assert call(mut w, START + 59, [2], OWNER_AT, VAULT_AT) == .Failed { code: LOCKED.to_u64() }
+    assert call(mut w, START + 60, [2], OWNER_AT, VAULT_AT) == .Ok
+    assert w.lamports(OWNER_AT) == 10_500 && w.lamports(VAULT_AT) == 0
+}
+
+test "sending lamports to the address first can't block the vault" (seed: u64, mut random: std.Tape) {
+    let held = random.pick(6_000)
+    let w = world(held)
+    assert call(mut w, START, opening(START + 60, 4_000, 255), OWNER_AT, VAULT_AT) == .Ok
+    assert w.lamports(VAULT_AT) == std.num.max(held, 4_000)
+}
+
+test "bad times and wrong addresses are refused" {
+    let w = world(0)
+    assert call(mut w, START, opening(START, 1, 255), OWNER_AT, VAULT_AT) == .Failed { code: BAD_TIME.to_u64() }
+    assert call(mut w, START, opening(std.u64.MAX, 1, 255), OWNER_AT, VAULT_AT) == .Failed { code: BAD_TIME.to_u64() }
+    assert call(mut w, START, opening(START + 1, 1, 254), OWNER_AT, VAULT_AT) == .Failed { code: 9004 }
+    assert call(mut w, START, opening(START + 1, 1, 255), THIEF_AT, VAULT_AT) == .Failed { code: 9004 }
+}
+
+/// Throws random instructions, accounts, signatures and clock jumps at an open vault.
+test "nobody opens a vault early, and nobody but the owner ever does" (seed: u64, mut random: std.Tape) {
+    let w = world(0)
+    let unlocks = START + 100
+    assert call(mut w, START, opening(unlocks, 4_000, 255), OWNER_AT, VAULT_AT) == .Ok
+    let total = w.total()
+    let now = START
+    for _ in 0..random.pick(25) {
+        now += random.pick(20)
+        let data: Vec<u8> = match random.pick(4) {
+            0 => opening(now + random.pick(200), random.pick(9_000), 255),
+            1 => deposit_of(random.pick(12_000)),
+            2 => [2],
+            _ => [random.pick(256).to_u8(), random.pick(256).to_u8()],
+        }
+        let a = random.pick(5)
+        let b = random.pick(5)
+        w.sign(OWNER_AT, random.bool())
+        w.sign(THIEF_AT, random.bool())
+        let signed = w.account(OWNER_AT).is_signer(w.mem)
+        let vault = w.lamports(VAULT_AT)
+        let thief = w.lamports(THIEF_AT)
+        let got = call(mut w, now, data, a, b)
+        let legal = !(got is .Illegal { .. })
+        assert legal
+        assert w.total() == total
+        // The thief may give money away, but never gains any.
+        assert w.lamports(THIEF_AT) <= thief
+        if w.lamports(VAULT_AT) < vault { assert a == OWNER_AT && signed && now >= unlocks }
+    }
+}

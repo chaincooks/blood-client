@@ -1,0 +1,354 @@
+/// Runs programs natively, without a validator. `World` lays memory out the way Solana's loader
+/// does, `Local` answers the syscalls, and `World.run` enforces the runtime's rules on accounts.
+namespace sol.testing
+
+/// What an instruction did.
+@derive(Eq, Show)
+pub enum Outcome {
+    Ok
+    /// The program returned this error code. Its changes were undone.
+    Failed { code: u64 }
+    /// The program returned success but broke a rule Solana enforces, so the cluster would reject
+    /// the transaction. Its changes were undone.
+    Illegal { rule: str }
+}
+
+pub struct World {
+    pub mem: Vec<u8>
+    pub accounts: Vec<u64>
+    pub program: Vec<u8>
+    /// How big a new account can be, in bytes, for accounts added from now on.
+    pub room: u64
+}
+
+/// Bytes an empty account can grow to when a program creates it. Solana allows 10,240; the test VM's
+/// memory is limited, so set `World.room` if your accounts are bigger than this.
+priv const ROOM: u64 = 1024
+
+/// `World` keeps a note in front of each account of how the runtime last left it: owner, a hash of
+/// the data, lamports and room to grow. That's how it tells a real token transfer from a program that wrote to
+/// a token account itself.
+priv const NOTE: u64 = 56
+
+@overflow(wrap)
+priv fn hash(b: [u8]) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for x in b { h = (h ^ x.to_u64()) * 0x100000001b3 }
+    h
+}
+
+priv fn data_of(mem: [u8], at: u64) -> [u8] from { mem } { mem[at + 88..at + 88 + sol.Account { at }.data_len(mem)] }
+
+priv fn note(mut mem: [u8], at: u64) {
+    for i in 0..32u64 { mem[at - NOTE + i] = mem[at + 40 + i] }
+    let h = hash(data_of(mem, at))
+    sol.store_u64(mut mem, at - 24, h)
+    let l = sol.Account { at }.lamports(mem)
+    sol.store_u64(mut mem, at - 16, l)
+}
+
+/// What the program did to this account behind the runtime's back, if anything.
+priv fn tampered(mem: [u8], at: u64, program: [u8]) -> Option<str> {
+    if sol.same_key(mem[at - NOTE..at], program) { return .None }
+    let a = sol.Account { at }
+    if a.lamports(mem) < sol.load_u64(mem, at - 16) { return .Some("the program spent from an account it doesn't own") }
+    if !sol.same_key(mem[at - NOTE..at], mem[at + 40..at + 72]) || hash(data_of(mem, at)) != sol.load_u64(mem, at - 24) {
+        return .Some("the program changed data it doesn't own")
+    }
+    .None
+}
+
+/// A distinct 32-byte address for each `n`.
+pub fn key(n: u64) -> Vec<u8> {
+    let k: Vec<u8> = Vec.filled(32, 7)
+    sol.store_u64(mut k, 0, n + 1)
+    k
+}
+
+pub fn World.new(program: [u8]) -> World {
+    World { mem: Vec.filled(8, 0), accounts: [], program: program.to_vec(), room: ROOM }
+}
+
+/// Adds an account and returns its index.
+pub fn World.add(mut w: World, address: [u8], owner: [u8], lamports: u64, data: [u8], signer: bool, writable: bool) -> u64 {
+    let room = if data.len() == 0 { w.room } else { 0 }
+    for _ in 0..NOTE - 8 { w.mem.push(0) }
+    push_u64(mut w.mem, room)
+    let at = w.mem.len()
+    w.accounts.push(at)
+    w.mem.push(255)
+    w.mem.push(if signer { 1 } else { 0 })
+    w.mem.push(if writable { 1 } else { 0 })
+    for _ in 0..5u64 { w.mem.push(0) }
+    push_all(mut w.mem, address)
+    push_all(mut w.mem, owner)
+    push_u64(mut w.mem, lamports)
+    push_u64(mut w.mem, data.len())
+    push_all(mut w.mem, data)
+    // Only an empty account can grow here, when it's created. The SDK never resizes one.
+    for _ in 0..room { w.mem.push(0) }
+    while w.mem.len() % 8 != 0 { w.mem.push(0) }
+    push_u64(mut w.mem, 0)
+    let n = w.accounts.len()
+    sol.store_u64(mut w.mem, 0, n)
+    n - 1
+}
+
+priv fn push_all(mut v: Vec<u8>, bytes: [u8]) { for b in bytes { v.push(b) } }
+
+priv fn push_u64(mut v: Vec<u8>, x: u64) {
+    for i in 0..8u64 { v.push(((x >> (8 * i)) & 255).to_u8()) }
+}
+
+pub fn World.account(w: World, i: u64) -> sol.Account { sol.Account { at: w.accounts[i] } }
+pub fn World.lamports(w: World, i: u64) -> u64 { w.account(i).lamports(w.mem) }
+
+/// Every lamport in this world.
+pub fn World.total(w: World) -> u64 {
+    let sum: u64 = 0
+    for at in w.accounts { sum += sol.Account { at }.lamports(w.mem) }
+    sum
+}
+
+pub fn World.sign(mut w: World, i: u64, signs: bool) {
+    let at = w.accounts[i]
+    w.mem[at + 1] = if signs { 1 } else { 0 }
+}
+
+/// Runs `body` as one instruction. Only a legal success changes the world.
+pub fn World.run(mut w: World, data: [u8], body: |mut Vec<u8>, Vec<u64>, Vec<u64>| -> u64) -> Outcome {
+    let end = w.mem.len()
+    let mem = w.mem.clone()
+    for a in w.accounts { note(mut mem, a) }
+    push_all(mut mem, data)
+    mem.append_copy(w.program)
+    let at: Vec<u64> = [end, data.len(), end + data.len()]
+    let code = body(mut mem, w.accounts, at)
+    if code != 0 { return .Failed { code } }
+    mem.truncate(end)
+    if broken_rule(w.mem, mem, w.accounts, w.program) is .Some(rule) { return .Illegal { rule: rule.clone() } }
+    w.mem = mem
+    .Ok
+}
+
+/// The checks Solana's runtime makes after an instruction.
+priv fn broken_rule(before: Vec<u8>, after: Vec<u8>, accounts: Vec<u64>, program: Vec<u8>) -> Option<str> {
+    let had: u64 = 0
+    let has: u64 = 0
+    for at in accounts {
+        let a = sol.Account { at }
+        let was = a.lamports(before)
+        let now = a.lamports(after)
+        had += was
+        has += now
+        if !sol.same_key(a.key(before), a.key(after)) { return .Some("an account's address changed") }
+        let len = a.data_len(after)
+        let same_data = len == a.data_len(before) && before[at + 88..at + 88 + len] == after[at + 88..at + 88 + len]
+        let same_owner = sol.same_key(a.owner(before), a.owner(after))
+        if !a.is_writable(before) && (was != now || !same_data || !same_owner) { return .Some("a read-only account changed") }
+        if tampered(after, at, program) is .Some(rule) { return .Some(rule.clone()) }
+    }
+    if had != has { return .Some("lamports were created or destroyed") }
+    .None
+}
+
+/// The address `seeds` derive for `program`.
+///
+/// Unlike the cluster, this doesn't reject the half of all bumps whose address is a real public
+/// key. The VM tests cover that.
+pub fn derive(seeds: [u8], program: [u8]) -> [u8; 32] {
+    let h = std.crypto.Sha256.new()
+    let o: u64 = 0
+    while o < seeds.len() {
+        let n = seeds[o].to_u64()
+        h.update(seeds[o + 1..o + 1 + n])
+        o += 1 + n
+    }
+    h.update(program)
+    h.update(b"ProgramDerivedAddress")
+    h.finish()
+}
+
+/// Solana's syscalls, played by this machine.
+pub layer Local(now: i64, program: view Vec<u8>): sol.Sys {
+    fn log(msg: [u8]) {}
+    fn log_u64(a: u64, b: u64, c: u64, d: u64, e: u64) {}
+    fn unix_time() -> i64 { now }
+    fn derive(seeds: [u8], program: [u8], mut out: [u8]) -> u64 {
+        let k = derive(seeds, program)
+        for i in 0..32u64 { out[i] = k[i] }
+        0
+    }
+    fn transfer(mut mem: [u8], from: u64, to: u64, lamports: u64, seeds: [u8]) -> u64 {
+        let a = sol.Account { at: from }
+        let system: [u8; 32] = [0; 32]
+        if !signs(mem, a, seeds, program.view_of()) || !sol.same_key(a.owner(mem), system) { return 1 }
+        let b = sol.Account { at: to }
+        if !a.is_writable(mem) || !b.is_writable(mem) { return 1 }
+        if tampered(mem, from, program.view_of()) is .Some(_) { return 1 }
+        try { sol.move_lamports(mut mem, a, b, lamports)? } catch { _ => return 1 }
+        note(mut mem, from)
+        if !sol.same_key(b.owner(mem), program.view_of()) { note(mut mem, to) }
+        0
+    }
+    fn create(mut mem: [u8], payer: u64, fresh: u64, lamports: u64, space: u64, owner: [u8], seeds: [u8]) -> u64 {
+        let p = sol.Account { at: payer }
+        let f = sol.Account { at: fresh }
+        let system: [u8; 32] = [0; 32]
+        if !p.is_signer(mem) || !signs(mem, f, seeds, program.view_of()) { return 1 }
+        if !p.is_writable(mem) || !f.is_writable(mem) { return 1 }
+        if !sol.same_key(f.owner(mem), system) || f.data_len(mem) != 0 || space > 10240 { return 1 }
+        // Stopped here? Set `World.room` before adding accounts. This one is bigger than its room.
+        assert space <= sol.load_u64(mem, fresh - 8)
+        let held = f.lamports(mem)
+        if held < lamports {
+            try { sol.move_lamports(mut mem, p, f, lamports - held)? } catch { _ => return 1 }
+        }
+        for i in 0..32u64 { mem[fresh + 40 + i] = owner[i] }
+        sol.store_u64(mut mem, fresh + 80, space)
+        for i in 0..space { mem[fresh + 88 + i] = 0 }
+        note(mut mem, payer)
+        note(mut mem, fresh)
+        0
+    }
+    /// Knows one program: SPL Token. Calls to any other program fail.
+    fn invoke(mut mem: [u8], program_at: u64, accounts: [u64], flags: [u8], data: [u8], seeds: [u8]) -> u64 {
+        if !sol.token.is_program(sol.Account { at: program_at }.key(mem)) || accounts.len() != flags.len() || accounts.len() > 16 { return 1 }
+        for i in 0..accounts.len() {
+            let a = sol.Account { at: accounts[i] }
+            // A program can't hand out a signature or write access that it wasn't given.
+            if flags[i] & sol.SIGNER != 0 && !signs(mem, a, seeds, program.view_of()) { return 1 }
+            if flags[i] & sol.WRITABLE != 0 && !a.is_writable(mem) { return 1 }
+            if tampered(mem, a.at, program.view_of()) is .Some(_) { return 1 }
+        }
+        let code = play_token(mut mem, accounts, flags, data)
+        if code == 0 {
+            for a in accounts { if !sol.same_key(sol.Account { at: a }.owner(mem), program.view_of()) { note(mut mem, a) } }
+        }
+        code
+    }
+}
+
+priv fn signs(mem: [u8], a: sol.Account, seeds: [u8], program: [u8]) -> bool {
+    if a.is_signer(mem) { return true }
+    if seeds.len() == 0 { return false }
+    let k = derive(seeds, program)
+    sol.same_key(a.key(mem), k)
+}
+
+/// The data of a mint with no freeze authority.
+pub fn mint_data(authority: [u8], supply: u64, decimals: u8) -> Vec<u8> {
+    let d: Vec<u8> = Vec.filled(sol.token.MINT_LEN, 0)
+    d[0] = 1
+    for i in 0..32u64 { d[4 + i] = authority[i] }
+    sol.store_u64(mut d, 36, supply)
+    d[44] = decimals
+    d[45] = 1
+    d
+}
+
+/// The data of a token account.
+pub fn token_data(mint: [u8], holder: [u8], amount: u64) -> Vec<u8> {
+    let d: Vec<u8> = Vec.filled(sol.token.ACCOUNT_LEN, 0)
+    for i in 0..32u64 { d[i] = mint[i]; d[32 + i] = holder[i] }
+    sol.store_u64(mut d, 64, amount)
+    d[108] = 1
+    d
+}
+
+/// Adds the token program's own account and returns its index.
+pub fn World.add_token_program(mut w: World) -> u64 {
+    let none: Vec<u8> = []
+    w.add(sol.token.PROGRAM, key(88), 1, none, false, false)
+}
+
+/// How many tokens an account holds, or 0 if it isn't a token account.
+pub fn World.tokens(w: World, i: u64) -> u64 {
+    let t = try { sol.token.open(w.mem, w.account(i))? } catch { _ => return 0 }
+    t.amount(w.mem)
+}
+
+/// The parts of SPL Token that `sol.token` calls. Delegates, freezing and wrapped SOL aren't
+/// here; the VM tests run against the real program.
+priv fn play_token(mut mem: [u8], who: [u64], flags: [u8], data: [u8]) -> u64 {
+    try { token_step(mut mem, who, flags, data)?; 0 } catch { e => e.code() }
+}
+
+priv fn writable(flags: [u8], i: u64) fails { sol.Error } { if flags[i] & sol.WRITABLE == 0 { fail .NotWritable } }
+
+priv fn token_step(mut mem: [u8], who: [u64], flags: [u8], data: [u8]) fails { sol.Error } {
+    if data.len() == 0 { fail .BadInstruction }
+    let tag = data[0]
+    if tag == 18 {
+        if who.len() < 2 || data.len() != 33 { fail .BadInstruction }
+        writable(flags, 0)?
+        let a = sol.Account { at: who[0] }
+        a.require_owner(mem, sol.token.PROGRAM)?
+        if a.data_len(mem) != sol.token.ACCOUNT_LEN { fail .BadData }
+        if a.read_u8(mem, 108)? != 0 { fail .AlreadyInitialized }
+        sol.token.require_mint(mem, sol.Account { at: who[1] })?
+        for i in 0..32u64 {
+            mem[who[0] + 88 + i] = mem[who[1] + 8 + i]
+            mem[who[0] + 120 + i] = data[1 + i]
+        }
+        a.write_u8(mut mem, 108, 1)?
+        return
+    }
+    if who.len() < 3 { fail .MissingAccount }
+    writable(flags, 0)?
+    writable(flags, 1)?
+    if flags[2] & sol.SIGNER == 0 { fail .MissingSigner }
+    let a = sol.Account { at: who[0] }
+    let b = sol.Account { at: who[1] }
+    let authority: [u8; 32] = [0; 32]
+    for i in 0..32u64 { authority[i] = mem[who[2] + 8 + i] }
+    if tag == 9 {
+        let t = sol.token.open(mem, a)?
+        if a.at == b.at { fail .BadInstruction }
+        t.require_holder(mem, authority)?
+        if t.amount(mem) != 0 { fail .BadData }
+        sol.move_lamports(mut mem, a, b, a.lamports(mem))?
+        for i in 0..sol.token.ACCOUNT_LEN { mem[a.at + 88 + i] = 0 }
+        for i in 0..32u64 { mem[a.at + 40 + i] = 0 }
+        sol.store_u64(mut mem, a.at + 80, 0)
+        return
+    }
+    if data.len() != 9 { fail .BadInstruction }
+    let amount = sol.load_u64(data, 1)
+    match tag {
+        3 => {
+            let from = sol.token.open(mem, a)?
+            let to = sol.token.open(mem, b)?
+            from.require_holder(mem, authority)?
+            to.require_mint(mem, from.mint(mem))?
+            let have = from.amount(mem)
+            if have < amount { fail .InsufficientFunds }
+            if a.at == b.at { return }
+            let sum = sol.add(to.amount(mem), amount)?
+            a.write_u64(mut mem, 64, have - amount)?
+            b.write_u64(mut mem, 64, sum)?
+        }
+        7 => {
+            sol.token.require_mint(mem, a)?
+            let to = sol.token.open(mem, b)?
+            to.require_mint(mem, a.key(mem))?
+            if a.read_u8(mem, 0)? != 1 || !sol.same_key(a.read_key(mem, 4)?, authority) { fail .WrongAuthority }
+            let sum = sol.add(a.read_u64(mem, 36)?, amount)?
+            let held = sol.add(to.amount(mem), amount)?
+            a.write_u64(mut mem, 36, sum)?
+            b.write_u64(mut mem, 64, held)?
+        }
+        8 => {
+            let from = sol.token.open(mem, a)?
+            sol.token.require_mint(mem, b)?
+            from.require_mint(mem, b.key(mem))?
+            from.require_holder(mem, authority)?
+            let have = from.amount(mem)
+            let all = b.read_u64(mem, 36)?
+            if have < amount || all < amount { fail .InsufficientFunds }
+            a.write_u64(mut mem, 64, have - amount)?
+            b.write_u64(mut mem, 36, all - amount)?
+        }
+        _ => fail .BadInstruction,
+    }
+}

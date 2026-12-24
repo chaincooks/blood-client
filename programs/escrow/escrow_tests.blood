@@ -1,0 +1,212 @@
+namespace escrow
+
+priv const MAKER_AT: u64 = 0
+priv const TAKER_AT: u64 = 1
+priv const OFFER_AT: u64 = 2
+priv const VAULT_AT: u64 = 3
+/// The maker's and taker's tokens. A is what the maker gives, B is what they want.
+priv const MAKER_A: u64 = 4
+priv const MAKER_B: u64 = 5
+priv const TAKER_A: u64 = 6
+priv const TAKER_B: u64 = 7
+priv const MINT_A: u64 = 8
+priv const MINT_B: u64 = 9
+priv const TOKEN_AT: u64 = 10
+/// A token account in every way except that another program owns it.
+priv const FAKE_AT: u64 = 11
+/// More of the taker's B.
+priv const SPARE_B: u64 = 12
+/// A second account of A held by the offer. Anyone can open one.
+priv const DECOY_AT: u64 = 13
+priv const COUNT: u64 = 14
+
+priv const GIVE: u64 = 300
+priv const WANT: u64 = 70
+
+priv fn world() -> sol.testing.World {
+    let program = sol.testing.key(1000)
+    let system: Vec<u8> = Vec.filled(32, 0)
+    let none: Vec<u8> = []
+    let maker = sol.testing.key(1)
+    let taker = sol.testing.key(2)
+    let a = sol.testing.key(3)
+    let b = sol.testing.key(4)
+    let s = sol.Seeds.new()
+    let id: [u8; 8] = [5, 0, 0, 0, 0, 0, 0, 0]
+    let _ = try s.add(b"offer")
+    let _ = try s.add(maker)
+    let _ = try s.add(id)
+    let _ = try s.add_u8(255)
+    let offer = sol.testing.derive(s.bytes(), program)
+    let v = sol.Seeds.new()
+    let _ = try v.add(b"vault")
+    let _ = try v.add(offer)
+    let _ = try v.add_u8(254)
+    let vault = sol.testing.derive(v.bytes(), program)
+    let token = sol.token.PROGRAM
+
+    let w = sol.testing.World.new(program)
+    let _ = w.add(maker, system, 10_000, none, true, true)
+    let _ = w.add(taker, system, 10_000, none, true, true)
+    let _ = w.add(offer, system, 0, none, false, true)
+    let _ = w.add(vault, system, 0, none, false, true)
+    let _ = w.add(sol.testing.key(11), token, 50, sol.testing.token_data(a, maker, 1_000), false, true)
+    let _ = w.add(sol.testing.key(12), token, 50, sol.testing.token_data(b, maker, 5), false, true)
+    let _ = w.add(sol.testing.key(13), token, 50, sol.testing.token_data(a, taker, 100), false, true)
+    let _ = w.add(sol.testing.key(14), token, 50, sol.testing.token_data(b, taker, 500), false, true)
+    let _ = w.add(a, token, 50, sol.testing.mint_data(maker, 1_400, 6), false, true)
+    let _ = w.add(b, token, 50, sol.testing.mint_data(maker, 545, 6), false, true)
+    let _ = w.add_token_program()
+    let _ = w.add(sol.testing.key(15), sol.testing.key(77), 50, sol.testing.token_data(b, maker, 9_000), false, true)
+    let _ = w.add(sol.testing.key(16), token, 50, sol.testing.token_data(b, taker, 40), false, true)
+    let _ = w.add(sol.testing.key(17), token, 50, sol.testing.token_data(a, offer, 300), false, true)
+    w
+}
+
+priv fn call(mut w: sol.testing.World, data: Vec<u8>, who: Vec<u64>) -> sol.testing.Outcome {
+    let program = w.program.clone()
+    provide { sol.Sys = sol.testing.Local(0, program) } {
+        w.run(data, { mut mem, accounts, at =>
+            let picked: Vec<u64> = []
+            for i in who { picked.push(accounts[i]) }
+            process(mut mem, picked, at)
+        })
+    }
+}
+
+priv fn making(give: u64, want: u64) -> Vec<u8> {
+    let d: Vec<u8> = Vec.filled(43, 0)
+    sol.store_u64(mut d, 1, 5)
+    sol.store_u64(mut d, 9, give)
+    sol.store_u64(mut d, 17, want)
+    sol.store_u64(mut d, 25, 700)
+    sol.store_u64(mut d, 33, 900)
+    d[41] = 255
+    d[42] = 254
+    d
+}
+
+priv fn taking(give: u64, want: u64) -> Vec<u8> {
+    let d: Vec<u8> = Vec.filled(17, 1)
+    sol.store_u64(mut d, 1, give)
+    sol.store_u64(mut d, 9, want)
+    d
+}
+
+priv fn makers() -> Vec<u64> { [MAKER_AT, OFFER_AT, VAULT_AT, MAKER_A, MINT_A, MINT_B, TOKEN_AT] }
+priv fn takers() -> Vec<u64> { [TAKER_AT, MAKER_AT, OFFER_AT, VAULT_AT, TAKER_B, TAKER_A, MAKER_B, TOKEN_AT] }
+priv fn cancellers() -> Vec<u64> { [MAKER_AT, OFFER_AT, VAULT_AT, MAKER_A, TOKEN_AT] }
+
+test "both sides get what they agreed, and the maker gets the rent back" {
+    let w = world()
+    assert call(mut w, making(GIVE, WANT), makers()) == .Ok
+    assert w.tokens(VAULT_AT) == GIVE && w.tokens(MAKER_A) == 1_000 - GIVE
+    assert w.lamports(MAKER_AT) == 10_000 - 1_600
+    assert call(mut w, taking(GIVE, WANT), takers()) == .Ok
+    assert w.tokens(TAKER_A) == 100 + GIVE && w.tokens(TAKER_B) == 500 - WANT
+    assert w.tokens(MAKER_A) == 1_000 - GIVE && w.tokens(MAKER_B) == 5 + WANT
+    assert w.lamports(MAKER_AT) == 10_000 && w.lamports(OFFER_AT) == 0 && w.lamports(VAULT_AT) == 0
+}
+
+test "the maker can cancel, and nobody else can" {
+    let w = world()
+    assert call(mut w, making(GIVE, WANT), makers()) == .Ok
+    assert call(mut w, [2], [TAKER_AT, OFFER_AT, VAULT_AT, TAKER_A, TOKEN_AT]) == .Failed { code: 9004 }
+    w.sign(MAKER_AT, false)
+    assert call(mut w, [2], [MAKER_AT, OFFER_AT, VAULT_AT, TAKER_A, TOKEN_AT]) == .Failed { code: 9001 }
+    w.sign(MAKER_AT, true)
+    assert call(mut w, [2], cancellers()) == .Ok
+    assert w.tokens(MAKER_A) == 1_000 && w.lamports(MAKER_AT) == 10_000
+    assert !(call(mut w, taking(GIVE, WANT), takers()) == .Ok)
+}
+
+test "a taker only pays the price they agreed to" {
+    let w = world()
+    assert call(mut w, making(GIVE, WANT + 1), makers()) == .Ok
+    assert call(mut w, taking(GIVE, WANT), takers()) == .Failed { code: CHANGED.to_u64() }
+    assert call(mut w, making(0, WANT), makers()) == .Failed { code: EMPTY.to_u64() }
+}
+
+test "a taker can't pay themselves, pay in the wrong token or use another vault" {
+    let w = world()
+    assert call(mut w, making(GIVE, WANT), makers()) == .Ok
+    let selfish = takers()
+    selfish[6] = SPARE_B
+    assert call(mut w, taking(GIVE, WANT), selfish) == .Failed { code: 9005 }
+    let decoy = takers()
+    decoy[3] = DECOY_AT
+    assert call(mut w, taking(GIVE, WANT), decoy) == .Failed { code: 9004 }
+    // The taker holds 100 A, so without a check they could pay 70 A for 300 A.
+    let cheap = takers()
+    cheap[4] = TAKER_A
+    cheap[6] = MAKER_A
+    assert call(mut w, taking(GIVE, WANT), cheap) == .Failed { code: 9014 }
+}
+
+test "paying an account from itself isn't paying" {
+    let w = world()
+    let got = w.run([0], { mut mem, accounts, at =>
+        let program = sol.testing.key(1000)
+        provide { sol.Sys = sol.testing.Local(0, program) } {
+            let none: [u8; 0] = []
+            try {
+                let t = sol.token.open(mem, sol.Account { at: accounts[MAKER_B] })?
+                sol.token.transfer(mut mem, sol.Account { at: accounts[TOKEN_AT] }, t, t, sol.Account { at: accounts[MAKER_AT] }, 5, none)?
+                0
+            } catch { e => e.code() }
+        }
+    })
+    assert got == .Failed { code: 9012 }
+}
+
+test "fake token accounts and fake token programs are refused" {
+    let w = world()
+    assert call(mut w, making(GIVE, WANT), makers()) == .Ok
+    let who = takers()
+    who[6] = FAKE_AT
+    assert call(mut w, taking(GIVE, WANT), who) == .Failed { code: 9003 }
+    let other = takers()
+    other[7] = FAKE_AT
+    assert call(mut w, taking(GIVE, WANT), other) == .Failed { code: 9004 }
+}
+
+test "the test world notices a program that writes to a token account itself" {
+    let w = world()
+    let got = w.run([0], { mut mem, accounts, at =>
+        try { sol.Account { at: accounts[TAKER_A] }.write_u64(mut mem, 64, 1_000_000)?; 0 } catch { e => e.code() }
+    })
+    assert got == .Illegal { rule: "the program changed data it doesn't own" }
+}
+
+/// Throws random instructions, accounts and signatures at an open offer.
+test "nobody loses tokens they didn't agree to swap" (seed: u64, mut random: std.Tape) {
+    let w = world()
+    assert call(mut w, making(GIVE, WANT), makers()) == .Ok
+    let lamports = w.total()
+    for _ in 0..random.pick(12) {
+        let kind = random.pick(3)
+        let data: Vec<u8> = match kind { 0 => making(random.pick(400), random.pick(100)), 1 => taking(GIVE, WANT), _ => [2] }
+        let who = match kind { 0 => makers(), 1 => takers(), _ => cancellers() }
+        // Usually swap one account for another.
+        if random.pick(4) != 0 { who[random.pick(who.len())] = random.pick(COUNT) }
+        if random.pick(4) == 0 { who[random.pick(who.len())] = random.pick(COUNT) }
+        w.sign(MAKER_AT, random.pick(3) != 0)
+        w.sign(TAKER_AT, random.pick(3) != 0)
+        let maker_signed = w.account(MAKER_AT).is_signer(w.mem)
+        let taker_signed = w.account(TAKER_AT).is_signer(w.mem)
+        let maker_a = w.tokens(MAKER_A) + w.tokens(VAULT_AT)
+        let maker_b = w.tokens(MAKER_B)
+        let taker_a = w.tokens(TAKER_A)
+        let taker_b = w.tokens(TAKER_B) + w.tokens(SPARE_B)
+        let got = call(mut w, data, who)
+        let legal = !(got is .Illegal { .. })
+        assert legal
+        assert w.total() == lamports
+        assert w.tokens(MAKER_A) + w.tokens(VAULT_AT) + w.tokens(TAKER_A) == 1_100
+        assert w.tokens(DECOY_AT) == 300
+        assert w.tokens(MAKER_B) + w.tokens(TAKER_B) + w.tokens(SPARE_B) == 545
+        if !taker_signed { assert w.tokens(TAKER_A) >= taker_a && w.tokens(TAKER_B) + w.tokens(SPARE_B) >= taker_b }
+        // Without the maker's signature, their A only leaves when at least the price in B arrives.
+        if !maker_signed && w.tokens(MAKER_A) + w.tokens(VAULT_AT) < maker_a { assert w.tokens(MAKER_B) > maker_b }
+    }
+}

@@ -1,0 +1,65 @@
+namespace counter
+
+priv const PROGRAM: u64 = 1000
+
+/// Accounts: 0 the counter, 1 its authority, 2 a stranger, 3 a counter another program owns.
+priv fn world() -> sol.testing.World {
+    let program = sol.testing.key(PROGRAM)
+    let system: Vec<u8> = Vec.filled(32, 0)
+    let blank: Vec<u8> = Vec.filled(48, 0)
+    let none: Vec<u8> = []
+    let w = sol.testing.World.new(program)
+    let _ = w.add(sol.testing.key(1), program, 1_000, blank, true, true)
+    let _ = w.add(sol.testing.key(2), system, 1_000, none, true, true)
+    let _ = w.add(sol.testing.key(3), system, 1_000, none, true, true)
+    let _ = w.add(sol.testing.key(4), sol.testing.key(77), 1_000, blank, true, true)
+    w
+}
+
+priv fn call(mut w: sol.testing.World, data: Vec<u8>, a: u64, b: u64) -> sol.testing.Outcome {
+    w.run(data, { mut mem, accounts, at =>
+        let picked: [u64; 2] = [accounts[a], accounts[b]]
+        process(mut mem, picked, at)
+    })
+}
+
+priv fn by(n: u64) -> Vec<u8> {
+    let d: Vec<u8> = Vec.filled(9, 1)
+    sol.store_u64(mut d, 1, n)
+    d
+}
+
+test "only the authority moves the counter, whatever is thrown at it" (seed: u64, mut random: std.Tape) {
+    let w = world()
+    assert call(mut w, [0], 0, 1) == .Ok
+    let want: u64 = 0
+    for _ in 0..random.pick(20) {
+        let n = if random.pick(8) == 0 { std.u64.MAX - random.pick(3) } else { random.pick(1000) }
+        let a = random.pick(4)
+        let b = random.pick(4)
+        let signs = random.bool()
+        w.sign(b, signs)
+        let got = call(mut w, by(n), a, b)
+        let allowed = a == 0 && b == 1 && signs && n <= std.u64.MAX - want
+        assert (got == .Ok) == allowed
+        if allowed { want += n }
+        assert (w.account(0).read_u64(w.mem, 40) ?? 0) == want
+    }
+}
+
+test "junk instructions fail cleanly" (seed: u64, mut random: std.Tape) {
+    let w = world()
+    let data: Vec<u8> = []
+    for _ in 0..random.pick(12) { data.push(random.pick(256).to_u8()) }
+    let before = w.mem.clone()
+    let got = call(mut w, data, random.pick(4), random.pick(4))
+    let legal = !(got is .Illegal { .. })
+    assert legal
+    assert got == .Ok || w.mem == before
+}
+
+test "a missing account is an error, not a trap" {
+    let w = world()
+    let got = w.run([0], { mut mem, accounts, at => process(mut mem, accounts.view_of()[0..1], at) })
+    assert got == .Failed { code: 9000 }
+}

@@ -1,0 +1,221 @@
+/// Accounts, checks and lamport movement for Solana programs. Nothing here allocates.
+///
+/// The loader hands a program one block of memory. `mem` is that block, borrowed as a slice, and
+/// an `Account` is an offset into it. Every read and write is bounds-checked.
+namespace sol
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    MissingAccount
+    MissingSigner
+    NotWritable
+    WrongOwner
+    WrongAddress
+    WrongAuthority
+    BadInstruction
+    BadData
+    AlreadyInitialized
+    NotInitialized
+    InsufficientFunds
+    Overflow
+    CallFailed
+    WrongMint
+    /// A program's own code, returned to clients as a custom error.
+    Custom { code: u32 }
+}
+
+/// The custom error code clients see. The SDK's own errors start at 9000.
+pub fn Error.code(e: Error) -> u64 {
+    match e {
+        .MissingAccount => 9000,
+        .MissingSigner => 9001,
+        .NotWritable => 9002,
+        .WrongOwner => 9003,
+        .WrongAddress => 9004,
+        .WrongAuthority => 9005,
+        .BadInstruction => 9006,
+        .BadData => 9007,
+        .AlreadyInitialized => 9008,
+        .NotInitialized => 9009,
+        .InsufficientFunds => 9010,
+        .Overflow => 9011,
+        .CallFailed => 9012,
+        .WrongMint => 9014,
+        // Zero would mean success, so it can't be a program's error.
+        .Custom { code } => if code == 0 { 9013 } else { code.to_u64() },
+    }
+}
+
+pub const KEY_LEN: u64 = 32
+priv const SIGNER_AT: u64 = 1
+priv const WRITABLE_AT: u64 = 2
+priv const KEY_AT: u64 = 8
+priv const OWNER_AT: u64 = 40
+priv const LAMPORTS_AT: u64 = 72
+priv const DATA_LEN_AT: u64 = 80
+priv const DATA_AT: u64 = 88
+
+/// Reads a little-endian `u64`. Traps if it runs past the end.
+pub fn load_u64(bytes: [u8], at: u64) -> u64 {
+    let v: u64 = 0
+    for i in 0..8u64 { v = v | (bytes[at + i].to_u64() << (8 * i)) }
+    v
+}
+
+/// Writes a little-endian `u64`. Traps if it runs past the end.
+pub fn store_u64(mut bytes: [u8], at: u64, v: u64) {
+    for i in 0..8u64 { bytes[at + i] = ((v >> (8 * i)) & 255).to_u8() }
+}
+
+pub fn same_key(a: [u8], b: [u8]) -> bool {
+    load_u64(a, 0) == load_u64(b, 0) && load_u64(a, 8) == load_u64(b, 8)
+        && load_u64(a, 16) == load_u64(b, 16) && load_u64(a, 24) == load_u64(b, 24)
+}
+
+/// An account passed to the instruction.
+@derive(Copy, Eq)
+pub struct Account { pub at: u64 }
+
+pub fn Account.key(a: Account, mem: [u8]) -> [u8] from { mem } { mem[a.at + KEY_AT..a.at + KEY_AT + KEY_LEN] }
+pub fn Account.owner(a: Account, mem: [u8]) -> [u8] from { mem } { mem[a.at + OWNER_AT..a.at + OWNER_AT + KEY_LEN] }
+pub fn Account.is_signer(a: Account, mem: [u8]) -> bool { mem[a.at + SIGNER_AT] != 0 }
+pub fn Account.is_writable(a: Account, mem: [u8]) -> bool { mem[a.at + WRITABLE_AT] != 0 }
+pub fn Account.lamports(a: Account, mem: [u8]) -> u64 { load_u64(mem, a.at + LAMPORTS_AT) }
+pub fn Account.data_len(a: Account, mem: [u8]) -> u64 { load_u64(mem, a.at + DATA_LEN_AT) }
+
+pub fn Account.require_signer(a: Account, mem: [u8]) fails { Error } {
+    if !a.is_signer(mem) { fail .MissingSigner }
+}
+
+pub fn Account.require_writable(a: Account, mem: [u8]) fails { Error } {
+    if !a.is_writable(mem) { fail .NotWritable }
+}
+
+/// The check that stops an attacker passing an account they made up. Call it before trusting data.
+pub fn Account.require_owner(a: Account, mem: [u8], program: [u8]) fails { Error } {
+    if !same_key(a.owner(mem), program) { fail .WrongOwner }
+}
+
+pub fn Account.require_key(a: Account, mem: [u8], key: [u8]) fails { Error } {
+    if !same_key(a.key(mem), key) { fail .WrongAddress }
+}
+
+/// Where `len` bytes at `off` in the account's data sit in `mem`, or `BadData` if they don't fit.
+priv fn Account.span(a: Account, mem: [u8], off: u64, len: u64) -> u64 fails { Error } {
+    let have = a.data_len(mem)
+    if off > have || len > have - off { fail .BadData }
+    a.at + DATA_AT + off
+}
+
+pub fn Account.read_u8(a: Account, mem: [u8], off: u64) -> u8 fails { Error } { mem[a.span(mem, off, 1)?] }
+pub fn Account.read_u64(a: Account, mem: [u8], off: u64) -> u64 fails { Error } { load_u64(mem, a.span(mem, off, 8)?) }
+
+/// A 32-byte key stored in the account's data.
+pub fn Account.read_key(a: Account, mem: [u8], off: u64) -> [u8] from { mem } fails { Error } {
+    let s = a.span(mem, off, KEY_LEN)?
+    mem[s..s + KEY_LEN]
+}
+
+pub fn Account.write_u8(a: Account, mut mem: [u8], off: u64, v: u8) fails { Error } {
+    let s = a.span(mem, off, 1)?
+    mem[s] = v
+}
+
+pub fn Account.write_u64(a: Account, mut mem: [u8], off: u64, v: u64) fails { Error } {
+    let s = a.span(mem, off, 8)?
+    store_u64(mut mem, s, v)
+}
+
+/// Copies another account's address into this account's data.
+pub fn Account.write_key_of(a: Account, mut mem: [u8], off: u64, other: Account) fails { Error } {
+    let s = a.span(mem, off, KEY_LEN)?
+    for i in 0..4u64 {
+        let word = load_u64(mem, other.at + KEY_AT + 8 * i)
+        store_u64(mut mem, s + 8 * i, word)
+    }
+}
+
+/// Moves lamports straight between accounts. The runtime allows it only when your program owns
+/// `from`. Fails, and changes nothing, if `from` is short or `to` would overflow.
+pub fn move_lamports(mut mem: [u8], from: Account, to: Account, amount: u64) fails { Error } {
+    let have = from.lamports(mem)
+    if amount > have { fail .InsufficientFunds }
+    if from.at == to.at { return }
+    let held = to.lamports(mem)
+    if amount > std.u64.MAX - held { fail .Overflow }
+    store_u64(mut mem, from.at + LAMPORTS_AT, have - amount)
+    store_u64(mut mem, to.at + LAMPORTS_AT, held + amount)
+}
+
+/// Adds, or fails with `Overflow` instead of trapping.
+pub fn add(a: u64, b: u64) -> u64 fails { Error } {
+    if a > std.u64.MAX - b { fail .Overflow }
+    a + b
+}
+
+/// One instruction: its accounts, its data and the program's own address.
+pub struct Tx {
+    accounts: view [u64]
+    at: view [u64]
+    count: u64
+}
+
+pub fn Tx.open(accounts: [u64], at: [u64]) -> Tx from { accounts, at } {
+    Tx { accounts, at, count: accounts.len() }
+}
+
+pub fn Tx.account(t: Tx, i: u64) -> Account fails { Error } {
+    if i >= t.count { fail .MissingAccount }
+    Account { at: t.accounts[i] }
+}
+
+pub fn Tx.program(t: Tx, mem: [u8]) -> [u8] from { mem } { mem[t.at[2]..t.at[2] + KEY_LEN] }
+
+/// The instruction's first byte, which picks the handler.
+pub fn Tx.tag(t: Tx, mem: [u8]) -> u8 fails { Error } {
+    if t.at[1] == 0 { fail .BadInstruction }
+    mem[t.at[0]]
+}
+
+pub fn Tx.arg_u8(t: Tx, mem: [u8], off: u64) -> u8 fails { Error } {
+    if off >= t.at[1] { fail .BadInstruction }
+    mem[t.at[0] + off]
+}
+
+pub fn Tx.arg_u64(t: Tx, mem: [u8], off: u64) -> u64 fails { Error } {
+    let have = t.at[1]
+    if off > have || have - off < 8 { fail .BadInstruction }
+    load_u64(mem, t.at[0] + off)
+}
+
+/// Seeds for a program-derived address: up to 8 of them, 32 bytes each at most. Add the bump last.
+pub struct Seeds {
+    buf: [u8; 128]
+    len: u64
+}
+
+pub fn Seeds.new() -> Seeds { Seeds { buf: [0; 128], len: 0 } }
+
+pub fn Seeds.add(mut s: Seeds, seed: [u8]) fails { Error } {
+    let n = seed.len()
+    if n > 32 || s.len + n + 1 > 128 { fail .BadData }
+    s.buf[s.len] = n.to_u8()
+    for i in 0..n { s.buf[s.len + 1 + i] = seed[i] }
+    s.len += n + 1
+}
+
+pub fn Seeds.add_u8(mut s: Seeds, seed: u8) fails { Error } {
+    if s.len + 2 > 128 { fail .BadData }
+    s.buf[s.len] = 1
+    s.buf[s.len + 1] = seed
+    s.len += 2
+}
+
+pub fn Seeds.bytes(s: Seeds) -> [u8] from { s } { s.buf[0..s.len] }
+
+/// Fails unless `a` is the address `seeds` derive for `program`.
+pub fn Account.require_derived(a: Account, mem: [u8], seeds: Seeds, program: [u8]) needs { Sys } fails { Error } {
+    let want: [u8; 32] = [0; 32]
+    if Sys.derive(seeds.bytes(), program, mut want) != 0 { fail .WrongAddress }
+    if !same_key(a.key(mem), want) { fail .WrongAddress }
+}

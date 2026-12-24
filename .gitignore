@@ -1,0 +1,7 @@
+.blood/
+target/
+node_modules/
+.DS_Store
+.vercel/
+*-keypair.json
+bin/

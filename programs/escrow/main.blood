@@ -1,0 +1,167 @@
+/// Swaps one SPL token for another between two people who don't trust each other.
+///
+/// The maker locks tokens and names a price in another token. Anyone may pay it, and both sides
+/// move in one transaction or not at all. Until then the maker can cancel.
+///
+/// The offer is the address derived from `["offer", maker, id, bump]`, and its tokens sit in the
+/// account derived from `["vault", offer, bump]`. There is no admin and no fee.
+///
+/// Offer data: `[0]` 1 while open, `[1]` the offer's bump, `[8..40]` the maker, `[40..72]` the mint
+/// they give, `[72..104]` the mint they want, `[104..112]` how much they gave, `[112..120]` how much
+/// they want, `[120..128]` the id, `[128..160]` the vault.
+namespace escrow
+
+pub const SPACE: u64 = 160
+priv const READY: u64 = 0
+priv const BUMP: u64 = 1
+priv const MAKER: u64 = 8
+priv const GIVES: u64 = 40
+priv const WANTS: u64 = 72
+priv const GAVE: u64 = 104
+priv const PRICE: u64 = 112
+priv const ID: u64 = 120
+priv const VAULT: u64 = 128
+
+/// The offer isn't what the taker agreed to.
+pub const CHANGED: u32 = 1
+/// An offer has to give something and ask for something.
+pub const EMPTY: u32 = 2
+
+priv fn offer_seeds(mem: [u8], maker: sol.Account, id: u64, bump: u8) -> sol.Seeds fails { sol.Error } {
+    let s = sol.Seeds.new()
+    let n: [u8; 8] = [0; 8]
+    sol.store_u64(mut n, 0, id)
+    s.add(b"offer")?
+    s.add(maker.key(mem))?
+    s.add(n)?
+    s.add_u8(bump)?
+    s
+}
+
+/// `[0, id: u64, give: u64, want: u64, offer_rent: u64, vault_rent: u64, offer_bump, vault_bump]`.
+/// Accounts: maker (signer, writable), offer (writable), vault (writable), the maker's tokens
+/// (writable), mint they give, mint they want, token program, system program.
+priv fn make(mut mem: [u8], tx: sol.Tx) needs { sol.Sys } fails { sol.Error } {
+    let maker = tx.account(0)?
+    let offer = tx.account(1)?
+    let vault = tx.account(2)?
+    let gives = tx.account(4)?
+    let wants = tx.account(5)?
+    let program = tx.account(6)?
+    let id = tx.arg_u64(mem, 1)?
+    let give = tx.arg_u64(mem, 9)?
+    let want = tx.arg_u64(mem, 17)?
+    maker.require_signer(mem)?
+    if give == 0 || want == 0 { fail .Custom { code: EMPTY } }
+    let from = sol.token.open(mem, tx.account(3)?)?
+    from.require_mint(mem, gives.key(mem))?
+    sol.token.require_mint(mem, wants)?
+
+    let bump = tx.arg_u8(mem, 41)?
+    let me: [u8; 32] = [0; 32]
+    for i in 0..32u64 { me[i] = tx.program(mem)[i] }
+    let s = offer_seeds(mem, maker, id, bump)?
+    offer.require_derived(mem, s, me)?
+    if sol.Sys.create(mut mem, maker.at, offer.at, tx.arg_u64(mem, 25)?, SPACE, me, s.bytes()) != 0 { fail .CallFailed }
+
+    let v = sol.Seeds.new()
+    v.add(b"vault")?
+    v.add(offer.key(mem))?
+    v.add_u8(tx.arg_u8(mem, 42)?)?
+    vault.require_derived(mem, v, me)?
+    let held = sol.token.create(mut mem, program, maker, vault, gives, offer, tx.arg_u64(mem, 33)?, v.bytes())?
+    let none: [u8; 0] = []
+    sol.token.transfer(mut mem, program, from, held, maker, give, none)?
+
+    offer.write_u8(mut mem, READY, 1)?
+    offer.write_u8(mut mem, BUMP, bump)?
+    offer.write_key_of(mut mem, MAKER, maker)?
+    offer.write_key_of(mut mem, GIVES, gives)?
+    offer.write_key_of(mut mem, WANTS, wants)?
+    offer.write_u64(mut mem, GAVE, give)?
+    offer.write_u64(mut mem, PRICE, want)?
+    offer.write_u64(mut mem, ID, id)?
+    offer.write_key_of(mut mem, VAULT, vault)?
+}
+
+/// Checks that `offer` is open, `maker` made it, and `vault` is its own vault. Anyone can open another
+/// token account in the offer's name, so checking who holds the vault wouldn't be enough.
+priv fn check(mem: [u8], tx: sol.Tx, maker: sol.Account, offer: sol.Account, vault: sol.token.Tokens) fails { sol.Error } {
+    offer.require_owner(mem, tx.program(mem))?
+    if offer.read_u8(mem, READY)? != 1 { fail .NotInitialized }
+    maker.require_key(mem, offer.read_key(mem, MAKER)?)?
+    vault.account().require_key(mem, offer.read_key(mem, VAULT)?)?
+}
+
+/// Sends everything in the vault to `to`, then closes the vault and the offer. The maker paid the
+/// rent for both, so the maker gets it back.
+priv fn settle(mut mem: [u8], maker: sol.Account, offer: sol.Account, vault: sol.token.Tokens, to: sol.token.Tokens, program: sol.Account) needs { sol.Sys } fails { sol.Error } {
+    let s = offer_seeds(mem, maker, offer.read_u64(mem, ID)?, offer.read_u8(mem, BUMP)?)?
+    sol.token.transfer(mut mem, program, vault, to, offer, vault.amount(mem), s.bytes())?
+    sol.token.close(mut mem, program, vault, maker, offer, s.bytes())?
+    offer.write_u8(mut mem, READY, 0)?
+    sol.move_lamports(mut mem, offer, maker, offer.lamports(mem))?
+}
+
+/// `[1, give: u64, want: u64]`, the terms the taker agreed to. Accounts: taker (signer), maker
+/// (writable), offer (writable), vault (writable), the tokens the taker pays with (writable), where
+/// the taker is paid (writable), where the maker is paid (writable), token program.
+priv fn take(mut mem: [u8], tx: sol.Tx) needs { sol.Sys } fails { sol.Error } {
+    let taker = tx.account(0)?
+    let maker = tx.account(1)?
+    let offer = tx.account(2)?
+    let vault = sol.token.open(mem, tx.account(3)?)?
+    let pays = sol.token.open(mem, tx.account(4)?)?
+    let gets = sol.token.open(mem, tx.account(5)?)?
+    let paid = sol.token.open(mem, tx.account(6)?)?
+    let program = tx.account(7)?
+    taker.require_signer(mem)?
+    check(mem, tx, maker, offer, vault)?
+    // The maker could cancel and reopen the same offer at a worse price just before this runs.
+    let want = offer.read_u64(mem, PRICE)?
+    if tx.arg_u64(mem, 1)? != offer.read_u64(mem, GAVE)? || tx.arg_u64(mem, 9)? != want { fail .Custom { code: CHANGED } }
+    paid.require_holder(mem, maker.key(mem))?
+    paid.require_mint(mem, offer.read_key(mem, WANTS)?)?
+    let none: [u8; 0] = []
+    sol.token.transfer(mut mem, program, pays, paid, taker, want, none)?
+    settle(mut mem, maker, offer, vault, gets, program)?
+}
+
+/// `[2]`. Accounts: maker (signer, writable), offer (writable), vault (writable), where the tokens
+/// go back (writable), token program.
+priv fn cancel(mut mem: [u8], tx: sol.Tx) needs { sol.Sys } fails { sol.Error } {
+    let maker = tx.account(0)?
+    let offer = tx.account(1)?
+    let vault = sol.token.open(mem, tx.account(2)?)?
+    let to = sol.token.open(mem, tx.account(3)?)?
+    maker.require_signer(mem)?
+    check(mem, tx, maker, offer, vault)?
+    settle(mut mem, maker, offer, vault, to, tx.account(4)?)?
+}
+
+priv fn route(mut mem: [u8], tx: sol.Tx) needs { sol.Sys } fails { sol.Error } {
+    match tx.tag(mem)? {
+        0 => make(mut mem, tx)?,
+        1 => take(mut mem, tx)?,
+        2 => cancel(mut mem, tx)?,
+        _ => fail .BadInstruction,
+    }
+}
+
+/// Runs one instruction and returns its exit code. Tests call this.
+pub fn process(mut mem: [u8], accounts: [u64], at: [u64]) -> u64 needs { sol.Sys } {
+    try { route(mut mem, sol.Tx.open(accounts, at))?; 0 } catch { e => e.code() }
+}
+
+/// What the chain calls.
+@export("program")
+pub fn program(mut mem: [u8], accounts: [u64], at: [u64]) -> u64 {
+    provide { sol.Host, sol.Chain } { process(mut mem, accounts, at) }
+}
+
+/// Never runs on chain. `bloodsol build` starts here to find `program`.
+pub fn main() -> u8 {
+    let none: [u64; 0] = []
+    let mem: [u8; 0] = []
+    program(mut mem, none, none).to_u8()
+}

@@ -1,0 +1,113 @@
+/// Reads programs from a Solana cluster. It never signs or sends anything, and never sees a key.
+/// TLS is `curl`'s job, because Blood's own isn't audited yet.
+namespace bloodsol.chain
+
+pub struct Failed { pub why: str }
+
+pub struct Deployed {
+    pub elf: Vec<u8>
+    /// Who can replace the program. `None` means nobody can.
+    pub authority: Option<str>
+    pub slot: u64
+}
+
+priv const LOADER: str = "BPFLoaderUpgradeab1e11111111111111111111111"
+priv const ALPHABET: str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+pub fn base58(b: [u8]) -> str {
+    let digits: Vec<u8> = Vec.new()
+    let zeros: u64 = 0
+    while zeros < b.len() && b[zeros] == 0 { zeros += 1 }
+    for x in b {
+        let carry = x.to_u64()
+        for i in 0..digits.len() {
+            carry += digits[i].to_u64() * 256
+            digits[i] = (carry % 58).to_u8()
+            carry /= 58
+        }
+        while carry > 0 { digits.push((carry % 58).to_u8()); carry /= 58 }
+    }
+    let out = std.bytes.Bytes.new()
+    for _ in 0..zeros { out.push_byte('1') }
+    for i in 0..digits.len() { out.push_byte(ALPHABET.byte(digits[digits.len() - 1 - i].to_u64())) }
+    out.to_str() ?? ""
+}
+
+/// Whether `s` could be an address. It goes into a request, so nothing else gets through.
+pub fn is_address(s: str) -> bool {
+    if s.len() < 32 || s.len() > 44 { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= '1' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+        if !ok || c == 'O' || c == 'I' || c == 'l' { return false }
+    }
+    true
+}
+
+pub fn cluster(name: str) -> str {
+    match name {
+        "mainnet" => "https://api.mainnet.solana.com",
+        "devnet" => "https://api.devnet.solana.com",
+        "testnet" => "https://api.testnet.solana.com",
+        "local" => "http://127.0.0.1:8899",
+        _ => name.clone(),
+    }
+}
+
+priv fn between(s: str, from: str, to: str) -> Option<str> {
+    let a = try { s.find(from)? } catch { _ => return .None }
+    let start = a + from.len()
+    let b = try { s.find_from(to, start)? } catch { _ => return .None }
+    .Some(s[start..b].clone())
+}
+
+struct Raw { data: Vec<u8>, owner: str }
+
+priv fn account(url: str, address: str) -> Raw needs { std.sys.Process } fails { Failed } {
+    let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getAccountInfo\",\"params\":[\"$address\",{\"encoding\":\"base64\",\"commitment\":\"confirmed\"}]}"
+    let cmd = std.sys.command("curl")
+    for a in ["-sS", "--fail", "--max-time", "60", "-H", "content-type: application/json", "-d", body, "--", url.clone()] { std.sys.arg(mut cmd, a) }
+    let out = try { std.sys.Process.run(cmd)? } catch {
+        std.sys.IoError { .. } => fail Failed { why: "couldn't start curl" },
+        std.sys.Nonzero { output } => fail Failed { why: "the RPC node didn't answer: ${output.stderr.trim()}" },
+    }
+    if out.stdout.contains("\"value\":null") { fail Failed { why: "no account at $address" } }
+    let data = between(out.stdout, "\"data\":[\"", "\"") ?? ""
+    let owner = between(out.stdout, "\"owner\":\"", "\"") ?? ""
+    if owner.is_empty() { fail Failed { why: "the RPC node sent something unexpected" } }
+    let bytes = try { std.enc.base64_decode_vec(data, .Standard)? } catch { _ => fail Failed { why: "the RPC node sent bad base64" } }
+    Raw { data: bytes, owner }
+}
+
+/// Downloads the program at `address`.
+pub fn fetch(url: str, address: str) -> Deployed needs { std.sys.Process } fails { Failed } {
+    if !is_address(address) { fail Failed { why: "\"$address\" isn't a Solana address" } }
+    let program = account(url, address)?
+    if program.owner != LOADER || program.data.len() != 36 {
+        fail Failed { why: "$address isn't an upgradeable program (its owner is ${program.owner})" }
+    }
+    let home = base58(program.data.view_of()[4..36])
+    let raw = account(url, home)?
+    if raw.owner != LOADER || raw.data.len() < 45 || raw.data[0] != 3 { fail Failed { why: "$address has been closed" } }
+    let authority: Option<str> = if raw.data[12] == 0 { .None } else { .Some(base58(raw.data.view_of()[13..45])) }
+    let slot = bloodsol.elf.uint(raw.data, 4, 8) ?? 0
+    Deployed { elf: raw.data.slice(45, raw.data.len()), authority, slot }
+}
+
+test "base58 matches known addresses" {
+    let zero: [u8; 32] = [0; 32]
+    assert base58(zero) == "11111111111111111111111111111111"
+    assert base58(b"Hello World!") == "2NEpo7TZRRrLZSi2U"
+}
+
+test "only addresses reach a request" {
+    assert is_address(LOADER)
+    assert !is_address("11111111111111111111111111111111\",{}")
+    assert !is_address("short")
+}
+
+test "reads the address out of a program account" {
+    let data = std.enc.base64_decode_vec("AgAAADAPUGBbvrcwh4nmwPvj5KNgIENvbqDK2oAmDbRv9mCE", .Standard)?
+    assert data.len() == 36 && data[0] == 2
+    assert base58(data.view_of()[4..36]) == "4Ec7ZxZS6Sbdg5UGSLHbAnM7GQHp2eFd4KYWRexAipQT"
+}

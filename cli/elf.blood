@@ -1,0 +1,123 @@
+/// Reads and writes sBPF v3 programs. Bytes can come from the chain, so every read is checked
+/// and a bad file is an error, never a trap.
+namespace bloodsol.elf
+
+@derive(Copy, Eq, Show)
+pub enum Error { NotElf, NotSolana, Truncated, BadSegments, Unaligned }
+
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .NotElf => "not an ELF file",
+        .NotSolana => "not a Solana program",
+        .Truncated => "the file ends early",
+        .BadSegments => "the program's segments aren't where sBPF v3 needs them",
+        .Unaligned => "the code isn't a whole number of instructions",
+    }
+}
+
+priv const EHDR: u64 = 64
+priv const PHDR: u64 = 56
+priv const CODE_START: u64 = 0x100000000
+priv const EM_BPF: u64 = 247
+priv const EM_SBF: u64 = 263
+
+pub fn uint(b: [u8], at: u64, width: u64) -> u64 fails { Error } {
+    if at > b.len() || width > b.len() - at { fail .Truncated }
+    let v: u64 = 0
+    for i in 0..width { v = v | (b[at + i].to_u64() << (8 * i)) }
+    v
+}
+
+@derive(Copy)
+pub struct Program {
+    /// The sBPF version, 0 to 4.
+    pub version: u64
+    pub rodata_at: u64
+    pub rodata_len: u64
+    pub code_at: u64
+    pub code_len: u64
+    pub entry: u64
+}
+
+/// Finds the read-only data and the code of a v3 program, sealed or straight from the linker.
+/// Older versions report only their version.
+pub fn parse(b: [u8]) -> Program fails { Error } {
+    if b.len() < EHDR || !std.bytes.starts_with(b, b"\x7fELF") { fail .NotElf }
+    let machine = uint(b, 18, 2)?
+    if machine != EM_BPF && machine != EM_SBF { fail .NotSolana }
+    let p = Program { version: uint(b, 48, 4)?, rodata_at: 0, rodata_len: 0, code_at: 0, code_len: 0, entry: uint(b, 24, 8)? }
+    if p.version < 3 { return p }
+    let table = uint(b, 32, 8)?
+    let count = uint(b, 56, 2)?
+    if table > b.len() { fail .Truncated }
+    for i in 0..count {
+        let h = table + i * PHDR
+        if uint(b, h, 4)? != 1 { continue }
+        let at = uint(b, h + 8, 8)?
+        let vaddr = uint(b, h + 16, 8)?
+        let len = uint(b, h + 32, 8)?
+        if at > b.len() || len > b.len() - at { fail .Truncated }
+        if vaddr == 0 {
+            p.rodata_at = at
+            p.rodata_len = len
+        } else if vaddr == CODE_START {
+            p.code_at = at
+            p.code_len = len
+        } else { fail .BadSegments }
+    }
+    if p.code_len == 0 { fail .BadSegments }
+    if p.code_len % 8 != 0 { fail .Unaligned }
+    if p.entry < CODE_START || p.entry - CODE_START >= p.code_len { fail .BadSegments }
+    p
+}
+
+priv fn push_segment(mut out: std.bytes.Bytes, flags: u32, at: u64, vaddr: u64, len: u64) {
+    out.push_u32_le(1)
+    out.push_u32_le(flags)
+    out.push_u64_le(at)
+    out.push_u64_le(vaddr)
+    out.push_u64_le(vaddr)
+    out.push_u64_le(len)
+    out.push_u64_le(len)
+    out.push_u64_le(8)
+}
+
+/// Writes the smallest file the v3 loader accepts: a header, two segments and their bytes. There
+/// are no section tables, paths or timestamps, so equal code gives equal files.
+pub fn seal(linked: [u8]) -> Vec<u8> fails { Error } {
+    let p = parse(linked)?
+    if p.version != 3 { fail .BadSegments }
+    let rodata = (p.rodata_len + 7) / 8 * 8
+    let body = EHDR + 2 * PHDR
+    let out = std.bytes.Bytes.with_capacity(body + rodata + p.code_len)
+    out.push_bytes(b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00")
+    out.push_u16_le(3)
+    out.push_u16_le(EM_BPF.to_u16())
+    out.push_u32_le(1)
+    out.push_u64_le(p.entry)
+    out.push_u64_le(EHDR)
+    out.push_u64_le(0)
+    out.push_u32_le(3)
+    out.push_u16_le(EHDR.to_u16())
+    out.push_u16_le(PHDR.to_u16())
+    out.push_u16_le(2)
+    out.push_u16_le(64)
+    out.push_u16_le(0)
+    out.push_u16_le(0)
+    push_segment(mut out, 4, body, 0, rodata)
+    push_segment(mut out, 1, body + rodata, CODE_START, p.code_len)
+    out.push_bytes(linked[p.rodata_at..p.rodata_at + p.rodata_len])
+    for _ in p.rodata_len..rodata { out.push_byte(0) }
+    out.push_bytes(linked[p.code_at..p.code_at + p.code_len])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+test "parse never traps, whatever the bytes" (seed: u64, mut random: std.Tape) {
+    let b: Vec<u8> = Vec.new()
+    b.append_copy(b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x03\x00\xf7\x00")
+    for _ in 0..random.pick(200) { b.push(random.pick(256).to_u8()) }
+    if b.len() > 52 { b[48] = 3; b[49] = 0; b[50] = 0; b[51] = 0 }
+    // A program it accepts must have its code inside the file.
+    let p = parse(b) ?? Program { version: 0, rodata_at: 0, rodata_len: 0, code_at: 0, code_len: 0, entry: 0 }
+    assert p.code_at + p.code_len <= b.len()
+}

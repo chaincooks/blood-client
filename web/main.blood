@@ -1,0 +1,32 @@
+namespace web
+
+@derive(std.Json)
+struct Reply {
+    error: str = ""
+    version: u64 = 0
+    size: u64 = 0
+    hash: str = ""
+    instructions: u64 = 0
+    calls: u64 = 0
+    syscalls: Vec<str> = []
+    unknown: u64 = 0
+    kind: str = ""
+}
+
+/// Reports on `bytes` as JSON in `out`. Returns the JSON's length, or 0 if it doesn't fit.
+@export("inspect")
+pub fn inspect(bytes: [u8], mut out: [u8]) -> u32 {
+    let reply = try {
+        let r = bloodsol.inspect.report(bytes)?
+        Reply {
+            version: r.version, size: r.size, hash: r.hash.clone(), instructions: r.instructions,
+            calls: r.calls, syscalls: r.syscalls.clone(), unknown: r.unknown, kind: r.blood_type(),
+        }
+    } catch { e => Reply { error: e.message() } }
+    let text = std.json.encode(reply)
+    if text.len() > out.len() { return 0 }
+    for i in 0..text.len() { out[i] = text.byte(i) }
+    text.len().to_u32()
+}
+
+pub fn main() {}
