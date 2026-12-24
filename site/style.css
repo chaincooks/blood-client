@@ -1,6 +1,7 @@
 /* Colours and type are explained in brand/BRAND.md. */
 :root { color-scheme:light; --blood:#b4101a; --deep:#8c0a13; --clot:#2b0508; --plasma:#f6c445; --ink:#26090b; --soft:#6f4a4c; --line:#eed6d3; --blush:#fbe9e6; --mono:"Spline Sans Mono",ui-monospace,Menlo,monospace; --pad:max(20px,calc((100vw - 1180px)/2)) }
 * { box-sizing:border-box; min-width:0 }
+[hidden] { display:none!important }
 html { scroll-behavior:smooth }
 body { margin:0; background:#fff; color:var(--ink); font:400 17px/1.6 Archivo,system-ui,sans-serif; overflow-x:clip }
 .field { background:var(--blood); color:#fff; padding:0 var(--pad) 72px }
@@ -51,7 +52,7 @@ pre { margin:0; background:var(--clot); color:#fbe3e0; border-radius:8px; paddin
 .split { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:56px; align-items:center; margin-bottom:104px } .flip > div { order:2 } .flip { grid-template-columns:minmax(0,7fr) minmax(0,5fr) }
 dl { margin:24px 0 10px } dl div { display:flex; justify-content:space-between; gap:16px; padding:10px 0; border-bottom:1px solid var(--line) } dd { margin:0; font:500 16px var(--mono); color:var(--blood); white-space:nowrap }
 #limits { margin-bottom:104px } #limits ul { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:26px 56px } #limits li:first-child { grid-column:1/-1; background:var(--plasma); color:var(--clot); padding:22px 26px; border-radius:8px; font-size:19px }
-footer { background:var(--clot); color:#f0cfcc; padding:56px var(--pad) 40px } footer strong { display:block; color:var(--blood); font-weight:800; font-stretch:125%; font-size:clamp(54px,15vw,196px); line-height:.9; letter-spacing:-.055em; margin:0 0 28px -.04em } footer p { font-size:15px }
+footer { background:var(--clot); color:#f0cfcc; padding:56px var(--pad) 40px } footer strong { display:block; color:var(--blood); font-weight:800; font-stretch:125%; font-size:clamp(42px,11.6vw,150px); line-height:.9; letter-spacing:-.055em; margin:0 0 28px -.04em } footer p { font-size:15px }
 @media (max-width:860px) {
   body { font-size:16px } .field { padding-bottom:40px } .page { padding-top:56px } .hero { padding:20px 0 32px }
   .hero, .card, .split, .flip, #limits ul { grid-template-columns:minmax(0,1fr) } .split, .flip { gap:24px } .flip > div { order:0 } .steps > div { grid-column:1/-1 }

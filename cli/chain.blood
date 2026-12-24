@@ -1,6 +1,6 @@
 /// Reads programs from a Solana cluster. It never signs or sends anything, and never sees a key.
 /// TLS is `curl`'s job, because Blood's own isn't audited yet.
-namespace bloodsol.chain
+namespace bloodc.chain
 
 pub struct Failed { pub why: str }
 
@@ -90,7 +90,7 @@ pub fn fetch(url: str, address: str) -> Deployed needs { std.sys.Process } fails
     let raw = account(url, home)?
     if raw.owner != LOADER || raw.data.len() < 45 || raw.data[0] != 3 { fail Failed { why: "$address has been closed" } }
     let authority: Option<str> = if raw.data[12] == 0 { .None } else { .Some(base58(raw.data.view_of()[13..45])) }
-    let slot = bloodsol.elf.uint(raw.data, 4, 8) ?? 0
+    let slot = bloodc.elf.uint(raw.data, 4, 8) ?? 0
     Deployed { elf: raw.data.slice(45, raw.data.len()), authority, slot }
 }
 

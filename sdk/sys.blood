@@ -28,13 +28,13 @@ pub const WRITABLE: u8 = 2
 
 /// The syscalls themselves, in `runtime/rt.c`.
 pub extern service Host {
-    fn log(msg: [u8]) = "bsol_log";
-    fn log_u64(a: u64, b: u64, c: u64, d: u64, e: u64) = "bsol_log_u64";
-    fn unix_time() -> i64 = "bsol_unix_time";
-    fn derive(seeds: [u8], program: [u8], mut out: [u8]) -> u64 = "bsol_derive";
-    fn transfer(mut mem: [u8], from: u64, to: u64, lamports: u64, seeds: [u8]) -> u64 = "bsol_transfer";
-    fn create(mut mem: [u8], payer: u64, fresh: u64, lamports: u64, space: u64, owner: [u8], seeds: [u8]) -> u64 = "bsol_create";
-    fn invoke(mut mem: [u8], program: u64, accounts: [u64], flags: [u8], data: [u8], seeds: [u8]) -> u64 = "bsol_invoke";
+    fn log(msg: [u8]) = "bloodc_log";
+    fn log_u64(a: u64, b: u64, c: u64, d: u64, e: u64) = "bloodc_log_u64";
+    fn unix_time() -> i64 = "bloodc_unix_time";
+    fn derive(seeds: [u8], program: [u8], mut out: [u8]) -> u64 = "bloodc_derive";
+    fn transfer(mut mem: [u8], from: u64, to: u64, lamports: u64, seeds: [u8]) -> u64 = "bloodc_transfer";
+    fn create(mut mem: [u8], payer: u64, fresh: u64, lamports: u64, space: u64, owner: [u8], seeds: [u8]) -> u64 = "bloodc_create";
+    fn invoke(mut mem: [u8], program: u64, accounts: [u64], flags: [u8], data: [u8], seeds: [u8]) -> u64 = "bloodc_invoke";
 }
 
 /// `Sys` on a real cluster. A program's entry provides it: `provide { sol.Host, sol.Chain }`.

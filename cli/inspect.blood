@@ -1,5 +1,5 @@
 /// Reads a program's code and says what it can do.
-namespace bloodsol.inspect
+namespace bloodc.inspect
 
 /// Every syscall in Agave 4.x that a program can import, by name. v3 code calls each one by the
 /// Murmur3 hash of its name.
@@ -86,8 +86,8 @@ pub fn trim_zeros(b: [u8]) -> [u8] from { b } {
     b[0..n]
 }
 
-pub fn report(bytes: [u8]) -> Report fails { bloodsol.elf.Error } {
-    let p = bloodsol.elf.parse(bytes)?
+pub fn report(bytes: [u8]) -> Report fails { bloodc.elf.Error } {
+    let p = bloodc.elf.parse(bytes)?
     let digest = std.crypto.sha256(trim_zeros(bytes))
     let r = Report {
         version: p.version, size: bytes.len(), hash: hex(digest),
@@ -100,7 +100,7 @@ pub fn report(bytes: [u8]) -> Report fails { bloodsol.elf.Error } {
         if bytes[at] != OP_CALL { continue }
         // Source register 0 marks a syscall; 1 marks a call inside the program.
         if bytes[at + 1] >> 4 != 0 { r.calls += 1; continue }
-        let id = bloodsol.elf.uint(bytes, at + 4, 4)?.to_u32()
+        let id = bloodc.elf.uint(bytes, at + 4, 4)?.to_u32()
         if !used.contains(id) { used.push(id) }
     }
     r.unknown = used.len()

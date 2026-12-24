@@ -1,10 +1,13 @@
-// Set this once the repository is public, and the GitHub links appear.
-const REPO = 'https://github.com/chaincooks/bloodsol'
+// Set this to https://github.com/chaincooks/blood-client once the repository is public. The
+// GitHub links and install steps appear.
+const REPO = ''
 const RPC = { mainnet: 'https://solana-rpc.publicnode.com', devnet: 'https://api.devnet.solana.com' }
 const LOADER = 'BPFLoaderUpgradeab1e11111111111111111111111'
 const $ = (id) => document.getElementById(id)
 
 if (REPO) for (const a of document.querySelectorAll('.repo')) { a.href = REPO; a.hidden = false }
+document.querySelector('.steps').hidden = !REPO
+$('soon').hidden = !!REPO
 
 const lab = WebAssembly.instantiateStreaming(fetch('inspect.wasm')).then(({ instance }) => { instance.exports.__wasm_call_ctors(); return instance.exports })
 

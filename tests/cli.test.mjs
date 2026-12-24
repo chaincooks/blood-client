@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const root = new URL('..', import.meta.url).pathname
-const cli = (...args) => { const r = spawnSync('bin/bloodsol', [...args, '-u', process.env.RPC], { cwd: root, encoding: 'utf8' }); return { ...r, all: r.stdout + r.stderr } }
+const cli = (...args) => { const r = spawnSync('bin/bloodc', [...args, '-u', process.env.RPC], { cwd: root, encoding: 'utf8' }); return { ...r, all: r.stdout + r.stderr } }
 
 test('verify matches the deployed file, and only that file', () => {
   const yes = cli('verify', process.env.COUNTER_ID, 'target/counter.so')

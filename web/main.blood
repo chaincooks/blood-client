@@ -17,7 +17,7 @@ struct Reply {
 @export("inspect")
 pub fn inspect(bytes: [u8], mut out: [u8]) -> u32 {
     let reply = try {
-        let r = bloodsol.inspect.report(bytes)?
+        let r = bloodc.inspect.report(bytes)?
         Reply {
             version: r.version, size: r.size, hash: r.hash.clone(), instructions: r.instructions,
             calls: r.calls, syscalls: r.syscalls.clone(), unknown: r.unknown, kind: r.blood_type(),

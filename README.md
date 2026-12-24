@@ -1,13 +1,13 @@
-<img src="brand/logo.png" alt="BloodSol" width="420">
+<img src="brand/logo.png" alt="Blood Client" width="420">
 
 **Solana programs, written in [Blood](https://github.com/anomalyco/blood).** Compile them, fuzz them without a validator, and check what's really on chain.
 
-[Find your program's blood type](https://bloodsol.vercel.app)
+[Find your program's blood type](https://blood-client-sol.vercel.app)
 
 > [!WARNING]
-> BloodSol is new and unaudited, and Blood is pre-alpha with known gaps in its ownership checker. Use devnet. Don't put real money in a program built with this.
+> Blood Client is new and unaudited, and Blood is pre-alpha with known gaps in its ownership checker. Use devnet. Don't put real money in a program built with this.
 
-BloodSol is an independent project. It isn't made or endorsed by Anomaly or the Solana Foundation.
+It's a toolchain, not a validator client. Blood Client is an independent project. It isn't made or endorsed by Anomaly or the Solana Foundation.
 
 ## Start
 
@@ -17,18 +17,18 @@ You need macOS on Apple Silicon or Linux, [Blood 0.0.21](https://github.com/anom
 curl -fsSLO https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh
 sh install.sh --version 0.0.21
 
-git clone https://github.com/chaincooks/bloodsol
-cd bloodsol && ./install.sh  # builds the command and gets Solana's LLVM (about 430 MB)
+git clone https://github.com/chaincooks/blood-client
+cd blood-client && ./install.sh  # builds the command and gets Solana's LLVM (about 430 MB)
 export PATH="$HOME/.blood/bin:$PWD/bin:$PATH"
 
-bloodsol new my-app && cd my-app
-bloodsol test                # native, no validator
-bloodsol build               # target/counter.so
+bloodc new my-app && cd my-app
+bloodc test                # native, no validator
+bloodc build               # target/counter.so
 solana program deploy target/counter.so -u devnet
-bloodsol verify PROGRAM_ID target/counter.so -u devnet
+bloodc verify PROGRAM_ID target/counter.so -u devnet
 ```
 
-BloodSol never signs, sends a transaction or asks for a key.
+Blood Client never signs, sends a transaction or asks for a key.
 
 ## What a program looks like
 
@@ -66,7 +66,7 @@ sol.token.transfer(mut mem, token_program, from, to, buyer, price, no_seeds)?
 
 ## Fuzz the code you ship
 
-Blood functions list the services they need. BloodSol makes Solana's syscalls a service, `sol.Sys`. On chain, `sol.Chain` provides it. In tests, `sol.testing.Local` does, and your contract doesn't change.
+Blood functions list the services they need. Blood Client makes Solana's syscalls a service, `sol.Sys`. On chain, `sol.Chain` provides it. In tests, `sol.testing.Local` does, and your contract doesn't change.
 
 `World.run` also applies the runtime's rules. A program that returns success after creating lamports, writing to a read-only account, spending from an account it doesn't own or editing a token balance gets `.Illegal`.
 
@@ -97,7 +97,7 @@ Agave 4.5.0, local validator, default build:
 
 The escrow's figures vary a little with its addresses.
 
-`bloodsol build --small` trades compute for size. It made counter and vault 27% to 34% smaller, and they used 17% to 67% more compute.
+`bloodc build --small` trades compute for size. It made counter and vault 27% to 34% smaller, and they used 17% to 67% more compute.
 
 ## How it works
 
@@ -106,11 +106,11 @@ The escrow's figures vary a little with its addresses.
 3. Solana's LLVM compiles it with [`runtime/rt.c`](runtime/rt.c), which holds the entrypoint, traps and syscalls. This is trusted C, about 250 lines.
 4. [`cli/elf.blood`](cli/elf.blood) writes a minimal sBPF v3 file with no paths or timestamps, so the same source and tools give the same bytes.
 
-Mainnet stopped accepting new v0 to v2 programs, so BloodSol only builds v3.
+Mainnet stopped accepting new v0 to v2 programs, so Blood Client only builds v3.
 
 ## Blood types
 
-`bloodsol inspect` and the site give a v3 program a type: `A` if it can call other programs, `B` if it asks the runtime for the clock or other cluster state, `AB` for both, `O` for neither. `+` means someone can still replace the code. It describes the program. It isn't a safety rating.
+`bloodc inspect` and the site give a v3 program a type: `A` if it can call other programs, `B` if it asks the runtime for the clock or other cluster state, `AB` for both, `O` for neither. `+` means someone can still replace the code. It describes the program. It isn't a safety rating.
 
 ## Limits
 
@@ -128,7 +128,7 @@ Mainnet stopped accepting new v0 to v2 programs, so BloodSol only builds v3.
 |---|---|
 | `sdk/` | The `sol` package: accounts, checks, syscalls and `sol.testing` |
 | `programs/` | `counter`, `vault` and `escrow`, with property tests |
-| `cli/` | The `bloodsol` command, in Blood |
+| `cli/` | The `bloodc` command, in Blood |
 | `runtime/` | The on-chain runtime and linker script |
 | `web/`, `site/` | The inspector compiled to WebAssembly, and the site |
 | `brand/` | Logo, colours, social images and voice |

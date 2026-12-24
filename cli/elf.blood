@@ -1,6 +1,6 @@
 /// Reads and writes sBPF v3 programs. Bytes can come from the chain, so every read is checked
 /// and a bad file is an error, never a trap.
-namespace bloodsol.elf
+namespace bloodc.elf
 
 @derive(Copy, Eq, Show)
 pub enum Error { NotElf, NotSolana, Truncated, BadSegments, Unaligned }

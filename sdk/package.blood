@@ -2,5 +2,5 @@
 Package {
     name: "sol"
     version: "0.1.0"
-    ffi: Ffi { symbols: ["bsol_*"] }
+    ffi: Ffi { symbols: ["bloodc_*"] }
 }

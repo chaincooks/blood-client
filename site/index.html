@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BloodSol: Solana programs, written in Blood</title>
+<title>Blood Client: Solana programs, written in Blood</title>
 <meta name="description" content="Write, fuzz and verify Solana programs in the Blood language. Find out any program's blood type.">
-<meta property="og:title" content="BloodSol: Solana programs, written in Blood">
+<meta property="og:title" content="Blood Client: Solana programs, written in Blood">
 <meta property="og:description" content="Write, fuzz and verify Solana programs in the Blood language. Find out any program's blood type.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://bloodsol.vercel.app/og.png">
+<meta property="og:image" content="https://blood-client-sol.vercel.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#b4101a">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
@@ -20,14 +20,14 @@
 <body>
 <div class="field">
 <header>
-  <a class="brand" href="#top"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 3L32.3 3.4L32.6 3.7L33.0 4.1L33.3 4.5L33.7 5.0L34.1 5.4L34.5 5.9L34.9 6.3L35.3 6.8L35.7 7.3L36.1 7.9L36.6 8.4L37.0 8.9L37.5 9.5L38.0 10.1L38.4 10.6L38.9 11.2L39.4 11.8L39.9 12.5L40.4 13.1L40.9 13.7L41.4 14.3L41.8 15.0L42.3 15.7L42.8 16.3L43.3 17.0L43.8 17.7L44.3 18.4L44.8 19.1L45.2 19.8L45.7 20.5L46.2 21.2L46.6 21.9L47.1 22.6L47.5 23.3L48.0 24.0L48.4 24.7L48.4 25H36L33 29.5H51.1L51.1 29.8L51.4 30.6L51.7 31.3L52.0 32.0L52.3 32.7L52.5 33.4L52.8 34.2L53.0 34.9L53.2 35.6L53.4 36H36L33 40.5H54.0L54.0 41.0L54.0 41.0L54.0 41.6L54.0 42.2L53.9 42.8L53.9 43.3L53.8 43.9L53.7 44.5L53.6 45.0L53.5 45.6L53.4 46.1L53.2 46.6L53.0 47H36L33 51.5H51.0L51.0 51.5L50.7 52.0L50.4 52.4L50.0 52.8L49.7 53.2L49.4 53.6L49.0 54.0L48.7 54.4L48.3 54.8L47.9 55.1L47.5 55.5L47.1 55.8L46.7 56.2L46.3 56.5L45.8 56.8L45.4 57.1L44.9 57.4L44.5 57.7L44.0 58.0L43.5 58.2L43.0 58.5L42.5 58.7L42.0 58.9L41.5 59.2L41.0 59.4L40.5 59.6L40.0 59.7L39.4 59.9L38.9 60.1L38.3 60.2L37.8 60.4L37.2 60.5L36.7 60.6L36.1 60.7L35.5 60.8L35.0 60.8L34.4 60.9L33.8 60.9L33.2 61.0L32.6 61.0L32.0 61.0C20 61 10 53 10 41C10 28 26 10 32 3z"/></svg>BloodSol</a>
+  <a class="brand" href="#top"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 3L32.3 3.4L32.6 3.7L33.0 4.1L33.3 4.5L33.7 5.0L34.1 5.4L34.5 5.9L34.9 6.3L35.3 6.8L35.7 7.3L36.1 7.9L36.6 8.4L37.0 8.9L37.5 9.5L38.0 10.1L38.4 10.6L38.9 11.2L39.4 11.8L39.9 12.5L40.4 13.1L40.9 13.7L41.4 14.3L41.8 15.0L42.3 15.7L42.8 16.3L43.3 17.0L43.8 17.7L44.3 18.4L44.8 19.1L45.2 19.8L45.7 20.5L46.2 21.2L46.6 21.9L47.1 22.6L47.5 23.3L48.0 24.0L48.4 24.7L48.4 25H36L33 29.5H51.1L51.1 29.8L51.4 30.6L51.7 31.3L52.0 32.0L52.3 32.7L52.5 33.4L52.8 34.2L53.0 34.9L53.2 35.6L53.4 36H36L33 40.5H54.0L54.0 41.0L54.0 41.0L54.0 41.6L54.0 42.2L53.9 42.8L53.9 43.3L53.8 43.9L53.7 44.5L53.6 45.0L53.5 45.6L53.4 46.1L53.2 46.6L53.0 47H36L33 51.5H51.0L51.0 51.5L50.7 52.0L50.4 52.4L50.0 52.8L49.7 53.2L49.4 53.6L49.0 54.0L48.7 54.4L48.3 54.8L47.9 55.1L47.5 55.5L47.1 55.8L46.7 56.2L46.3 56.5L45.8 56.8L45.4 57.1L44.9 57.4L44.5 57.7L44.0 58.0L43.5 58.2L43.0 58.5L42.5 58.7L42.0 58.9L41.5 59.2L41.0 59.4L40.5 59.6L40.0 59.7L39.4 59.9L38.9 60.1L38.3 60.2L37.8 60.4L37.2 60.5L36.7 60.6L36.1 60.7L35.5 60.8L35.0 60.8L34.4 60.9L33.8 60.9L33.2 61.0L32.6 61.0L32.0 61.0C20 61 10 53 10 41C10 28 26 10 32 3z"/></svg>Blood Client</a>
   <nav><a href="#try">Try it</a><a href="#write">Write</a><a href="#fuzz">Fuzz</a><a href="#limits">Limits</a><a class="repo" hidden>GitHub</a></nav>
 </header>
 
 <main id="top">
 <section class="hero">
   <h1>Solana programs, written in Blood.</h1>
-  <p class="lede">BloodSol compiles the <a href="https://github.com/anomalyco/blood">Blood language</a> to Solana bytecode, fuzzes your contract without a validator, and checks what's really on chain.</p>
+  <p class="lede">Blood Client compiles the <a href="https://github.com/anomalyco/blood">Blood language</a> to Solana bytecode, fuzzes your contract without a validator, and checks what's really on chain.</p>
 </section>
 
 <section class="lab" aria-labelledby="lab-title">
@@ -67,30 +67,31 @@
     <p>These run on Solana's test network. Each check downloads the live program and compares its fingerprint with the build we published.</p>
     <table class="live"><thead class="sr"><tr><th>Program</th><th>Address</th><th>Check</th></tr></thead><tbody></tbody></table>
   </div>
-  <div class="steps">
+  <p id="soon" hidden>The code isn't public yet, so you can't install it today. You can already test any program above.</p>
+  <div class="steps" hidden>
     <div>
       <h3>1. Install</h3>
       <p>For a Mac with Apple Silicon, or Linux. The last step downloads Solana's LLVM, about 430 MB.</p>
       <div class="code"><button type="button">Copy</button><pre><code>curl -fsSLO https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh
 sh install.sh --version 0.0.21
-git clone <span class="clone">https://github.com/chaincooks/bloodsol</span>
-cd bloodsol &amp;&amp; ./install.sh
+git clone <span class="clone">https://github.com/chaincooks/blood-client</span>
+cd blood-client &amp;&amp; ./install.sh
 export PATH="$HOME/.blood/bin:$PWD/bin:$PATH"</code></pre></div>
     </div>
     <div>
       <h3>2. Build and test a program</h3>
       <p>You get a working counter with fuzz tests. None of this needs a validator, a wallet or SOL.</p>
-      <div class="code"><button type="button">Copy</button><pre><code>bloodsol new my-app
+      <div class="code"><button type="button">Copy</button><pre><code>bloodc new my-app
 cd my-app
-bloodsol test
-bloodsol build
-bloodsol inspect target/counter.so</code></pre></div>
+bloodc test
+bloodc build
+bloodc inspect target/counter.so</code></pre></div>
     </div>
     <div>
       <h3>3. Put it on devnet</h3>
-      <p>Deploy with Solana's own command, using a devnet wallet. BloodSol never asks for a key.</p>
+      <p>Deploy with Solana's own command, using a devnet wallet. Blood Client never asks for a key.</p>
       <div class="code"><button type="button">Copy</button><pre><code>solana program deploy target/counter.so -u devnet
-bloodsol verify PROGRAM_ID target/counter.so -u devnet</code></pre></div>
+bloodc verify PROGRAM_ID target/counter.so -u devnet</code></pre></div>
     </div>
   </div>
 </section>
@@ -125,7 +126,7 @@ settle(<b>mut</b> mem, maker, offer, vault, gets, program)?</code></pre>
 <section id="fuzz" class="split flip">
   <div>
     <h2>Fuzz the contract you ship</h2>
-    <p>In Blood, a function lists the services it <code>needs</code>. BloodSol makes Solana's syscalls one of those services, so a test can answer them. Your contract runs natively, unchanged, with no validator.</p>
+    <p>In Blood, a function lists the services it <code>needs</code>. Blood Client makes Solana's syscalls one of those services, so a test can answer them. Your contract runs natively, unchanged, with no validator.</p>
     <p>The test world enforces Solana's own rules: no lamports from nowhere, no writes to accounts you don't own, no edits to a token balance.</p>
     <p>We planted ten security bugs in copies of the examples, such as a missing signature check and paying in the wrong token. The tests caught all ten.</p>
     <p class="fine">Test code shortened from <code>programs/escrow</code>.</p>
@@ -160,8 +161,8 @@ settle(<b>mut</b> mem, maker, offer, vault, gets, program)?</code></pre>
 </section>
 </div>
 <footer>
-  <strong>BloodSol</strong>
-  <p>An independent project, not made or endorsed by Anomaly, who make Blood, or by the Solana Foundation. MIT licensed. <a class="repo" hidden>Read the source</a></p>
+  <strong>Blood Client</strong>
+  <p>A toolchain for Solana programs, not a validator client. It's an independent project, not made or endorsed by Anomaly, who make Blood, or by the Solana Foundation. MIT licensed. <a class="repo" hidden>Read the source</a></p>
 </footer>
 <script type="module" src="app.js"></script>
 </body>

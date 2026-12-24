@@ -7,7 +7,7 @@ process.chdir(new URL('..', import.meta.url).pathname)
 const file = 'site/programs.json', list = JSON.parse(readFileSync(file)), write = process.argv.includes('--write')
 let bad = 0
 for (const p of list) {
-  const out = spawnSync('bin/bloodsol', ['inspect', `target/${p.name}.so`], { encoding: 'utf8' })
+  const out = spawnSync('bin/bloodc', ['inspect', `target/${p.name}.so`], { encoding: 'utf8' })
   const hash = out.stdout.match(/^sha256\s+([0-9a-f]{64})$/m)?.[1]
   if (!hash) throw Error(out.stderr)
   if (write) { if (hash !== p.sha256) p.devnet = null; p.sha256 = hash; copyFileSync(`target/${p.name}.so`, `site/programs/${p.name}.so`) }

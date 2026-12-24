@@ -1,5 +1,5 @@
-/// The `bloodsol` command.
-namespace bloodsol
+/// The `bloodc` command.
+namespace bloodc
 
 pub const VERSION: str = "0.1.0"
 priv const TOOLS: str = "v1.59"
@@ -7,14 +7,14 @@ priv const TOOLS: str = "v1.59"
 pub struct Stop { pub why: str }
 
 priv const HELP: str = """
-bloodsol: Solana programs in Blood
+bloodc: Solana programs in Blood
 
-  bloodsol setup                      get Solana's LLVM (about 430 MB, once)
-  bloodsol new DIR                    start a project
-  bloodsol build [NAME...] [--small]  compile programs/NAME to target/NAME.so
-  bloodsol test                       run native tests, no validator needed
-  bloodsol inspect FILE | ADDRESS     what a program can do, and who can change it
-  bloodsol verify ADDRESS FILE        is the program on chain this exact file?
+  bloodc setup                      get Solana's LLVM (about 430 MB, once)
+  bloodc new DIR                    start a project
+  bloodc build [NAME...] [--small]  compile programs/NAME to target/NAME.so
+  bloodc test                       run native tests, no validator needed
+  bloodc inspect FILE | ADDRESS     what a program can do, and who can change it
+  bloodc verify ADDRESS FILE        is the program on chain this exact file?
 
   -u, --url CLUSTER    mainnet (default), devnet, testnet, local or a URL
 
@@ -37,22 +37,22 @@ priv fn run(program: str, args: Vec<str>, doing: str) -> str needs { std.sys.Pro
     out.stdout.clone()
 }
 
-/// Where BloodSol's runtime and SDK are: `$BLOODSOL_HOME`, or the folder above `bin/bloodsol`.
+/// Where Blood Client's runtime and SDK are: `$BLOODC_HOME`, or the folder above `bin/bloodc`.
 priv fn home() -> str needs { Tools } fails { Stop } {
-    if std.sys.Env.var("BLOODSOL_HOME") is .Some(h) { return h.clone() }
-    let me = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { e => fail io(e, "finding bloodsol's folder") }
+    if std.sys.Env.var("BLOODC_HOME") is .Some(h) { return h.clone() }
+    let me = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { e => fail io(e, "finding bloodc's folder") }
     let bin = std.path.parent(me) ?? "."
     std.path.parent(bin) ?? "."
 }
 
 priv fn tools_root() -> str needs { std.sys.Env } {
     let user = std.sys.Env.var("HOME") ?? "."
-    "$user/.cache/bloodsol/platform-tools/$TOOLS"
+    "$user/.cache/blood-client/platform-tools/$TOOLS"
 }
 
 priv fn llvm() -> str needs { Tools } fails { Stop } {
-    let dir = if std.sys.Env.var("BLOODSOL_LLVM") is .Some(d) { d.clone() } else { "${tools_root()}/llvm/bin" }
-    if !(std.sys.Fs.exists("$dir/ld.lld") ?? false) { fail Stop { why: "Solana's LLVM isn't here yet. Run `bloodsol setup` first." } }
+    let dir = if std.sys.Env.var("BLOODC_LLVM") is .Some(d) { d.clone() } else { "${tools_root()}/llvm/bin" }
+    if !(std.sys.Fs.exists("$dir/ld.lld") ?? false) { fail Stop { why: "Solana's LLVM isn't here yet. Run `bloodc setup` first." } }
     dir
 }
 
@@ -85,7 +85,7 @@ priv fn setup() needs { Tools } fails { Stop } {
     try { std.sys.Fs.make_dir_all(root)? } catch { e => fail io(e, "making $root") }
     say("Downloading $file from anza-xyz/platform-tools...")
     // `-C -` carries on from a partial file, both on a retry and the next time `setup` runs.
-    let _ = run("curl", ["-fsSL", "--retry", "8", "--retry-all-errors", "--speed-limit", "1000", "--speed-time", "30", "-C", "-", "-o", "$root/$file.part", "https://github.com/anza-xyz/platform-tools/releases/download/$TOOLS/$file"], "downloading (run `bloodsol setup` again to carry on)")?
+    let _ = run("curl", ["-fsSL", "--retry", "8", "--retry-all-errors", "--speed-limit", "1000", "--speed-time", "30", "-C", "-", "-o", "$root/$file.part", "https://github.com/anza-xyz/platform-tools/releases/download/$TOOLS/$file"], "downloading (run `bloodc setup` again to carry on)")?
     try { std.sys.Fs.rename("$root/$file.part", "$root/$file")? } catch { e => fail io(e, "saving the download") }
     let sum = run("shasum", ["-a", "256", "$root/$file"], "checking the download")?
     if !sum.starts_with(want) {
@@ -99,7 +99,7 @@ priv fn setup() needs { Tools } fails { Stop } {
 
 priv fn programs() -> Vec<str> needs { std.sys.Fs } fails { Stop } {
     let found: Vec<str> = Vec.new()
-    let dir = try { std.sys.Fs.list("programs")? } catch { _ => fail Stop { why: "no programs/ folder here. Run this from the top of a BloodSol project." } }
+    let dir = try { std.sys.Fs.list("programs")? } catch { _ => fail Stop { why: "no programs/ folder here. Run this from the top of a Blood Client project." } }
     for e in dir { if std.sys.Fs.exists("programs/${e.name}/package.blood") ?? false { found.push(e.name.clone()) } }
     found.sort()
     found
@@ -136,7 +136,7 @@ priv fn build(name: str, small: bool) needs { Tools } fails { Stop } {
         let path = "$work/ir/$file"
         try {
             let text = std.sys.Fs.read_text(path)?
-            std.sys.write_text(path, if file.ends_with("-entry.ll") { bloodsol.ir.names_only(text) } else { bloodsol.ir.retarget(text, small) })?
+            std.sys.write_text(path, if file.ends_with("-entry.ll") { bloodc.ir.names_only(text) } else { bloodc.ir.retarget(text, small) })?
         } catch {
             std.sys.IoError { path, .. } => fail Stop { why: "$trouble: couldn't rewrite $path" },
             std.Malformed { .. } => fail Stop { why: "$trouble: $path isn't text" },
@@ -160,8 +160,8 @@ priv fn build(name: str, small: bool) needs { Tools } fails { Stop } {
     if linked.status != .Code(0) || !linked.stderr.is_empty() { fail Stop { why: "$trouble: ${explain(linked.stderr)}" } }
 
     let raw = try { std.sys.Fs.read("$work/linked.so")? } catch { e => fail io(e, trouble) }
-    let sealed = try { bloodsol.elf.seal(raw)? } catch { e => fail Stop { why: "$trouble: ${e.message()}" } }
-    let r = try { bloodsol.inspect.report(sealed)? } catch { e => fail Stop { why: "$trouble: ${e.message()}" } }
+    let sealed = try { bloodc.elf.seal(raw)? } catch { e => fail Stop { why: "$trouble: ${e.message()}" } }
+    let r = try { bloodc.inspect.report(sealed)? } catch { e => fail Stop { why: "$trouble: ${e.message()}" } }
     try { std.sys.Fs.write("target/$name.so", sealed)? } catch { e => fail io(e, trouble) }
     say("target/$name.so  ${r.size} bytes  sha256 ${r.hash}")
 }
@@ -175,7 +175,7 @@ priv fn compile(bin: str, flags: Vec<str>, from: str, to: str) -> std.sys.Comman
     cmd
 }
 
-priv fn load(what: str, url: str) -> (Vec<u8>, Option<bloodsol.chain.Deployed>) needs { Tools } fails { Stop } {
+priv fn load(what: str, url: str) -> (Vec<u8>, Option<bloodc.chain.Deployed>) needs { Tools } fails { Stop } {
     if std.sys.Fs.exists(what) ?? false {
         let bytes = try { std.sys.Fs.read(what)? } catch { e => fail io(e, "reading $what") }
         return (bytes, .None)
@@ -184,13 +184,13 @@ priv fn load(what: str, url: str) -> (Vec<u8>, Option<bloodsol.chain.Deployed>) 
     (d.elf.clone(), .Some(d))
 }
 
-priv fn fetch(url: str, address: str) -> bloodsol.chain.Deployed needs { std.sys.Process } fails { Stop } {
-    try { bloodsol.chain.fetch(url, address)? } catch { bloodsol.chain.Failed { why } => fail Stop { why } }
+priv fn fetch(url: str, address: str) -> bloodc.chain.Deployed needs { std.sys.Process } fails { Stop } {
+    try { bloodc.chain.fetch(url, address)? } catch { bloodc.chain.Failed { why } => fail Stop { why } }
 }
 
 priv fn inspect(what: str, url: str) needs { Tools } fails { Stop } {
     let (bytes, chain) = load(what, url)?
-    let r = try { bloodsol.inspect.report(bytes)? } catch { e => fail Stop { why: "$what: ${e.message()}" } }
+    let r = try { bloodc.inspect.report(bytes)? } catch { e => fail Stop { why: "$what: ${e.message()}" } }
     say("sBPF          v${r.version}")
     say("sha256        ${r.hash}")
     say("size          ${r.size} bytes")
@@ -199,14 +199,14 @@ priv fn inspect(what: str, url: str) needs { Tools } fails { Stop } {
         if d.authority is .Some(who) { say("upgradeable   yes, by $who") } else { say("upgradeable   no, nobody can change it") }
     }
     if r.version < 3 {
-        say("code          not read (bloodsol reads v3; mainnet stopped taking new v0-v2 programs)")
+        say("code          not read (bloodc reads v3; mainnet stopped taking new v0-v2 programs)")
         return
     }
     let sign = if chain is .Some(d) { if d.authority is .Some(_) { "+" } else { "-" } } else { "" }
     say("blood type    ${r.blood_type()}$sign")
     say("instructions  ${r.instructions}")
     say("syscalls      ${std.text.join(r.syscalls, ", ")}")
-    if r.unknown > 0 { say("              and ${r.unknown} bloodsol doesn't know") }
+    if r.unknown > 0 { say("              and ${r.unknown} bloodc doesn't know") }
     let calls_out = r.syscalls.contains("sol_invoke_signed_c") || r.syscalls.contains("sol_invoke_signed_rust")
     say(if calls_out { "calls others  yes, it can call other programs" } else { "calls others  no, it can't call other programs" })
 }
@@ -215,16 +215,16 @@ priv fn inspect(what: str, url: str) needs { Tools } fails { Stop } {
 priv fn verify(address: str, file: str, url: str) -> u8 needs { Tools } fails { Stop } {
     let mine = try { std.sys.Fs.read(file)? } catch { e => fail io(e, "reading $file") }
     let d = fetch(url, address)?
-    let a = bloodsol.inspect.trim_zeros(mine)
-    let b = bloodsol.inspect.trim_zeros(d.elf)
+    let a = bloodc.inspect.trim_zeros(mine)
+    let b = bloodc.inspect.trim_zeros(d.elf)
     if a != b {
         say("DIFFERENT  $address is not $file")
-        say("  on chain  ${bloodsol.inspect.hex(std.crypto.sha256(b))}")
-        say("  file      ${bloodsol.inspect.hex(std.crypto.sha256(a))}")
+        say("  on chain  ${bloodc.inspect.hex(std.crypto.sha256(b))}")
+        say("  file      ${bloodc.inspect.hex(std.crypto.sha256(a))}")
         return 1
     }
     say("MATCH  $address is exactly $file")
-    say("  sha256  ${bloodsol.inspect.hex(std.crypto.sha256(a))}")
+    say("  sha256  ${bloodc.inspect.hex(std.crypto.sha256(a))}")
     if d.authority is .Some(who) { say("  $who can still replace it") } else { say("  nobody can change it") }
     0
 }
@@ -240,7 +240,7 @@ priv fn new(dir: str) needs { Tools } fails { Stop } {
         std.sys.write_text("$dir/workspace.blood", "Workspace { members: [\"sdk\", \"programs/*\"], toolchain: \"0.0.21\" }\n")?
         std.sys.write_text("$dir/.gitignore", ".blood/\ntarget/\n*-keypair.json\n")?
     } catch { e => fail io(e, "writing $dir") }
-    say("Made $dir. Next:\n  cd $dir\n  bloodsol test\n  bloodsol build")
+    say("Made $dir. Next:\n  cd $dir\n  bloodc test\n  bloodc build")
 }
 
 priv fn go(words: Vec<str>, url: str) -> u8 needs { Tools } fails { Stop } {
@@ -264,26 +264,26 @@ priv fn go(words: Vec<str>, url: str) -> u8 needs { Tools } fails { Stop } {
         "inspect" if n == 2 => { inspect(words[1], url)?; 0 }
         "verify" if n == 3 => verify(words[1], words[2], url)?,
         "help" | "--help" | "-h" => { let _ = try std.sys.Stdio.write_out(HELP); 0 }
-        "version" | "--version" => { say("bloodsol $VERSION"); 0 }
-        _ => { std.sys.Stdio.eprintln("bloodsol: I don't understand that. Try `bloodsol help`."); 2 }
+        "version" | "--version" => { say("bloodc $VERSION"); 0 }
+        _ => { std.sys.Stdio.eprintln("bloodc: I don't understand that. Try `bloodc help`."); 2 }
     }
 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
     let words: Vec<str> = Vec.new()
-    let url = bloodsol.chain.cluster("mainnet")
+    let url = bloodc.chain.cluster("mainnet")
     let args = std.os.args()
     let i: u64 = 0
     while i < args.len() {
         if (args[i] == "-u" || args[i] == "--url") && i + 1 < args.len() {
-            url = bloodsol.chain.cluster(args[i + 1])
+            url = bloodc.chain.cluster(args[i + 1])
             i += 2
             continue
         }
         words.push(args[i].clone())
         i += 1
     }
-    try { go(words, url)? } catch { Stop { why } => { std.sys.Stdio.eprintln("bloodsol: $why"); 1 } }
+    try { go(words, url)? } catch { Stop { why } => { std.sys.Stdio.eprintln("bloodc: $why"); 1 } }
 }
 
 test "program names can't leave their folder" {

@@ -1,5 +1,5 @@
 /// Retargets the LLVM IR that `blood build --emit ir` writes from Linux to Solana's VM.
-namespace bloodsol.ir
+namespace bloodc.ir
 
 priv const LAYOUT: str = "target datalayout = \"e-m:e-p:64:64-i64:64-n32:64-S128\""
 priv const TRIPLE: str = "target triple = \"sbf-solana-solana\""

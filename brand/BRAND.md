@@ -1,4 +1,4 @@
-# BloodSol brand
+# Blood Client brand
 
 **Line:** Solana programs, written in Blood.
 **Hook:** What's your program's blood type?
@@ -13,7 +13,7 @@
 | O | do neither |
 | + or − | be replaced by someone, or by nobody |
 
-`bloodsol inspect` and the site both show it. Always say what it means: a type describes a program. It isn't a safety rating, and no type is "better".
+`bloodc inspect` and the site both show it. Always say what it means: a type describes a program. It isn't a safety rating, and no type is "better".
 
 ## Mark
 
@@ -39,4 +39,4 @@ Archivo, expanded and extra bold, for the name and headings. Archivo at normal w
 
 Plain and exact. Give the number and how it was measured. Say what doesn't work yet. Use the lab idea for the inspector only: specimen, type, test. No gore, no horror and no "bleeding edge".
 
-Write **BloodSol** for the project and `bloodsol` for the command. Blood is Anomaly's language, and BloodSol is an independent project, so don't use Anomaly's or Solana's logos as if they were ours.
+Write **Blood Client**, two words, for the project and `bloodc` for the command. In Solana, "client" often means validator software, so keep the line next to the name. Blood is Anomaly's language, and Blood Client is an independent project, so don't use Anomaly's or Solana's logos as if they were ours.

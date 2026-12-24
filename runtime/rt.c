@@ -1,4 +1,4 @@
-// The on-chain half of BloodSol: the entrypoint, traps and syscalls a Blood program links against.
+// The on-chain half of Blood Client: the entrypoint, traps and syscalls a Blood program links against.
 // This file is trusted code. It's kept small so you can read all of it.
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -64,7 +64,7 @@ __attribute__((noreturn, noinline)) void __blood_trap_overflow_among(const void 
 
 // Blood wraps each exported function in arena bookkeeping. Programs here never open an arena, so
 // that state is constant and the optimizer deletes the wrapper. Anything that needs a real heap
-// has no definition in this file, and `bloodsol build` reports it.
+// has no definition in this file, and `bloodc build` reports it.
 const u64 __blood_rt_tls[64] __attribute__((aligned(16))) = {0};
 void *const __blood_arena_base = 0;
 const u64 __blood_arena_wm = 0;
@@ -89,12 +89,12 @@ u64 entrypoint(u8 *mem) {
     u64 accs[MAX_ACCOUNTS];
     u64 at[3];
     u64 n = get64(mem), o = 8;
-    if (n > MAX_ACCOUNTS) die("bloodsol: too many accounts (64 is the limit)", 0);
+    if (n > MAX_ACCOUNTS) die("bloodc: too many accounts (64 is the limit)", 0);
     for (u64 i = 0; i < n; i++) {
         u8 dup = mem[o];
         if (dup != 0xff) {
             // The loader only ever points back at an earlier account.
-            if (dup >= i) die("bloodsol: malformed input", 0);
+            if (dup >= i) die("bloodc: malformed input", 0);
             accs[i] = accs[dup];
             o += 8;
             continue;
@@ -112,12 +112,12 @@ u64 entrypoint(u8 *mem) {
 
 // ---- Syscalls -------------------------------------------------------------------------------
 
-void bsol_log(const u8 *msg, u64 len) { sys_log(msg, len); }
-void bsol_log_u64(u64 a, u64 b, u64 c, u64 d, u64 e) { sys_log_64(a, b, c, d, e); }
+void bloodc_log(const u8 *msg, u64 len) { sys_log(msg, len); }
+void bloodc_log_u64(u64 a, u64 b, u64 c, u64 d, u64 e) { sys_log_64(a, b, c, d, e); }
 
-i64 bsol_unix_time(void) {
+i64 bloodc_unix_time(void) {
     struct { u64 slot; i64 epoch_start; u64 epoch, leader_epoch; i64 now; } clock;
-    if (sys_clock(&clock)) die("bloodsol: no clock", 0);
+    if (sys_clock(&clock)) die("bloodc: no clock", 0);
     return clock.now;
 }
 
@@ -142,7 +142,7 @@ static i64 read_seeds(const u8 *s, u64 len, struct seed *out) {
     return (i64)n;
 }
 
-u64 bsol_derive(const u8 *seeds, u64 seeds_len, const u8 *program_id, u64 program_len, u8 *out, u64 out_len) {
+u64 bloodc_derive(const u8 *seeds, u64 seeds_len, const u8 *program_id, u64 program_len, u8 *out, u64 out_len) {
     struct seed s[MAX_SEEDS];
     i64 n = read_seeds(seeds, seeds_len, s);
     if (n < 0 || program_len != 32 || out_len != 32) return 1;
@@ -187,7 +187,7 @@ static void put64(u8 *p, u64 v) { for (int i = 0; i < 8; i++) p[i] = (u8)(v >> (
 // An offset from Blood is only ever one `entrypoint` produced, but check it all the same.
 static int bad_record(u64 at, u64 mem_len) { return mem_len < DATA || at > mem_len - DATA; }
 
-u64 bsol_transfer(u8 *mem, u64 mem_len, u64 from, u64 to, u64 lamports, const u8 *seeds, u64 seeds_len) {
+u64 bloodc_transfer(u8 *mem, u64 mem_len, u64 from, u64 to, u64 lamports, const u8 *seeds, u64 seeds_len) {
     if (bad_record(from, mem_len) || bad_record(to, mem_len)) return 1;
     u8 data[12];
     u64 who[2] = {from, to};
@@ -196,7 +196,7 @@ u64 bsol_transfer(u8 *mem, u64 mem_len, u64 from, u64 to, u64 lamports, const u8
     return call_system(mem, who, 2, data, 12, seeds, seeds_len, 1);
 }
 
-u64 bsol_create(u8 *mem, u64 mem_len, u64 payer, u64 fresh, u64 lamports, u64 space, const u8 *owner, u64 owner_len, const u8 *seeds, u64 seeds_len) {
+u64 bloodc_create(u8 *mem, u64 mem_len, u64 payer, u64 fresh, u64 lamports, u64 space, const u8 *owner, u64 owner_len, const u8 *seeds, u64 seeds_len) {
     if (bad_record(payer, mem_len) || bad_record(fresh, mem_len) || owner_len != 32) return 1;
     u8 data[52];
     u64 held = get64(mem + fresh + LAMPORTS);
@@ -211,7 +211,7 @@ u64 bsol_create(u8 *mem, u64 mem_len, u64 payer, u64 fresh, u64 lamports, u64 sp
     // CreateAccount refuses an address that already holds lamports, so anyone could block a
     // predictable address by sending it one. Fund, allocate and assign instead.
     if (held < lamports) {
-        u64 r = bsol_transfer(mem, mem_len, payer, fresh, lamports - held, seeds, 0);
+        u64 r = bloodc_transfer(mem, mem_len, payer, fresh, lamports - held, seeds, 0);
         if (r) return r;
     }
     put32(data, 8);
@@ -226,7 +226,7 @@ u64 bsol_create(u8 *mem, u64 mem_len, u64 payer, u64 fresh, u64 lamports, u64 sp
 enum { MAX_CALL_ACCOUNTS = 16 };
 
 // Calls any program. `program` is an account record too, so its address is one the runtime loaded.
-u64 bsol_invoke(u8 *mem, u64 mem_len, u64 program_at, const u64 *who, u64 n, const u8 *flags, u64 flags_len, const u8 *data, u64 data_len, const u8 *seeds, u64 seeds_len) {
+u64 bloodc_invoke(u8 *mem, u64 mem_len, u64 program_at, const u64 *who, u64 n, const u8 *flags, u64 flags_len, const u8 *data, u64 data_len, const u8 *seeds, u64 seeds_len) {
     struct info infos[MAX_CALL_ACCOUNTS];
     struct meta metas[MAX_CALL_ACCOUNTS];
     struct seed s[MAX_SEEDS];

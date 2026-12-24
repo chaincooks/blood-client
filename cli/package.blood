@@ -1,6 +1,6 @@
-/// `bloodsol`: build, inspect and verify Solana programs. Written in Blood.
+/// `bloodc`: build, inspect and verify Solana programs. Written in Blood.
 Package {
-    name: "bloodsol"
+    name: "bloodc"
     version: "0.1.0"
-    entry: "bloodsol.main"
+    entry: "bloodc.main"
 }

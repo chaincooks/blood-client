@@ -52,7 +52,7 @@ pub fn program(mut mem: [u8], accounts: [u64], at: [u64]) -> u64 {
     process(mut mem, accounts, at)
 }
 
-/// Never runs on chain. `bloodsol build` starts here to find `program`.
+/// Never runs on chain. `bloodc build` starts here to find `program`.
 pub fn main() -> u8 {
     let none: [u64; 0] = []
     let mem: [u8; 0] = []
