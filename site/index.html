@@ -3,75 +3,176 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Blood Client: what's your program's blood type?</title>
-<meta name="description" content="Paste any Solana program and see who can change it and what it can do. Then write your own in Blood.">
-<meta property="og:title" content="Blood Client: what's your program's blood type?">
-<meta property="og:description" content="Paste any Solana program and see who can change it and what it can do. Then write your own in Blood.">
+<title>Blood Client: Solana programs, written in Blood</title>
+<meta name="description" content="Write, fuzz and verify Solana programs in the Blood language. Find out any program's blood type.">
+<meta property="og:title" content="Blood Client: Solana programs, written in Blood">
+<meta property="og:description" content="Write, fuzz and verify Solana programs in the Blood language. Find out any program's blood type.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://blood-client-sol.vercel.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#b4101a">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="avatar.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="home">
+<body>
+<div class="field">
 <header>
   <a class="brand" href="/"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32.00 2.76L32.01 2.77L32.03 2.81L32.07 2.87L32.12 2.96L32.20 3.07L32.29 3.20L32.40 3.36L32.54 3.54L32.69 3.75L32.86 3.98L33.06 4.23L33.27 4.51L33.50 4.81L33.75 5.14L34.02 5.48L34.31 5.85L34.61 6.24L34.93 6.65L35.27 7.09L35.63 7.54L36.00 8.02L36.39 8.51L36.79 9.03L37.20 9.56L37.63 10.11L38.06 10.68L38.51 11.27L38.97 11.88L39.43 12.50L39.91 13.14L40.39 13.80L40.87 14.47L41.36 15.16L41.86 15.86L42.35 16.57L42.85 17.30L43.35 18.04L43.85 18.79L44.34 19.55L44.83 20.32L45.32 21.10L45.80 21.89L46.27 22.69L46.74 23.50L47.19 24.32L47.64 25.14L48.07 25.96L48.50 26.80L33.17 26.80L31.69 30.32L50.11 30.32L50.16 30.45L50.21 30.58L50.26 30.71L50.31 30.84L50.37 30.96L50.42 31.09L50.47 31.22L50.52 31.35L50.57 31.48L50.62 31.61L50.66 31.74L50.71 31.86L50.76 31.99L50.81 32.12L50.85 32.25L50.90 32.38L50.95 32.51L50.99 32.63L51.04 32.76L51.08 32.89L51.12 33.02L51.17 33.15L51.21 33.28L51.25 33.41L51.30 33.53L51.34 33.66L51.38 33.79L51.42 33.92L51.46 34.05L51.50 34.17L51.54 34.30L51.58 34.43L51.61 34.56L51.65 34.69L51.69 34.81L51.73 34.94L51.76 35.07L51.80 35.20L51.83 35.33L51.87 35.45L51.90 35.58L51.93 35.71L51.97 35.84L52.00 35.96L52.03 36.09L52.06 36.22L52.09 36.34L52.12 36.47L33.17 36.47L31.69 40.00L52.74 40.00L52.75 40.13L52.77 40.26L52.78 40.40L52.79 40.53L52.80 40.66L52.81 40.80L52.82 40.93L52.83 41.06L52.84 41.19L52.85 41.32L52.86 41.46L52.86 41.59L52.87 41.72L52.88 41.85L52.88 41.98L52.88 42.11L52.89 42.24L52.89 42.37L52.89 42.50L52.89 42.63L52.89 42.76L52.89 42.89L52.89 43.02L52.89 43.14L52.88 43.27L52.88 43.40L52.87 43.53L52.87 43.66L52.86 43.78L52.86 43.91L52.85 44.04L52.84 44.16L52.83 44.29L52.82 44.42L52.81 44.54L52.80 44.67L52.79 44.79L52.77 44.92L52.76 45.04L52.75 45.16L52.73 45.29L52.71 45.41L52.70 45.54L52.68 45.66L52.66 45.78L52.64 45.90L52.62 46.03L52.60 46.15L33.17 46.15L31.69 49.67L51.62 49.67L51.43 50.12L51.24 50.55L51.03 50.98L50.81 51.41L50.57 51.82L50.33 52.23L50.07 52.64L49.80 53.03L49.52 53.42L49.23 53.79L48.93 54.16L48.61 54.53L48.29 54.88L47.95 55.23L47.61 55.56L47.25 55.89L46.88 56.21L46.51 56.52L46.12 56.82L45.73 57.11L45.32 57.40L44.91 57.67L44.48 57.93L44.05 58.19L43.61 58.43L43.17 58.67L42.71 58.89L42.25 59.11L41.78 59.32L41.31 59.51L40.83 59.70L40.34 59.87L39.85 60.04L39.35 60.19L38.84 60.33L38.34 60.47L37.82 60.59L37.31 60.70L36.79 60.80L36.26 60.90L35.74 60.98L35.21 61.05L34.68 61.11L34.14 61.15L33.61 61.19L33.07 61.22L32.54 61.23L32.00 61.24L30.17 61.18L28.36 60.99L26.58 60.68L24.84 60.24L23.15 59.69L21.54 59.01L20.01 58.22L18.57 57.32L17.24 56.31L16.02 55.20L14.92 53.98L13.96 52.68L13.13 51.28L12.43 49.80L11.89 48.24L11.48 46.62L11.23 44.93L11.12 43.19L11.15 41.40L11.31 39.57L11.61 37.70L12.04 35.82L12.58 33.91L13.24 32.00L13.99 30.09L14.84 28.18L15.76 26.30L16.74 24.43L17.78 22.60L18.86 20.81L19.97 19.07L21.09 17.38L22.21 15.76L23.32 14.20L24.41 12.72L25.45 11.32L26.45 10.02L27.39 8.80L28.26 7.69L29.05 6.68L29.75 5.78L30.37 4.99L30.89 4.31L31.30 3.76L31.62 3.32L31.84 3.01L31.96 2.82L32.00 2.76z"/></svg>Blood Client</a>
-  <nav><a href="/" aria-current="page">Check</a><a href="build">Build</a><a class="repo" hidden>GitHub</a></nav>
+  <nav><a href="/" aria-current="page">Test</a><a href="build">Editor</a><a href="#write">Code</a><a href="#fuzz">Fuzz</a><a href="#limits">Limits</a><a class="repo" hidden>GitHub</a></nav>
 </header>
 
-<main>
-<section class="hero" id="hero">
-  <div class="ask">
-    <h1>What's your program's blood type?</h1>
-    <p class="lede">Every Solana app runs on a program. See who can change it, and what it can do.</p>
-    <form id="form" autocomplete="off">
-      <div class="field">
-        <label for="q" class="sr">Program name or address</label>
-        <input id="q" placeholder="Name or program address" spellcheck="false" autocapitalize="off" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list">
-        <ul id="list" role="listbox" hidden></ul>
+<main id="top">
+<section class="hero">
+  <h1>Solana programs, written in Blood.</h1>
+  <p class="lede">Blood Client compiles <a href="https://blood-lang.org">Blood</a>, a new language from Anomaly, to Solana bytecode, fuzzes your contract without a validator, and checks what's really on chain.</p>
+</section>
+
+<section class="lab" aria-labelledby="lab-title">
+  <h2 id="lab-title">What's your program's blood type?</h2>
+  <form id="form" autocomplete="off">
+    <div class="search">
+      <label for="q" class="sr">Program name or address</label>
+      <input id="q" placeholder="Name or program address" spellcheck="false" autocapitalize="off" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list">
+      <ul id="list" role="listbox" hidden></ul>
+    </div>
+    <label for="cluster" class="sr">Network</label>
+    <select id="cluster"><option value="mainnet">Mainnet</option><option value="devnet">Devnet</option></select>
+    <button>Run test</button>
+  </form>
+  <p class="tries" id="tries">Try </p>
+
+  <article class="card" aria-live="polite">
+    <div class="wells">
+      <div class="type"><span>Blood type</span><strong id="type">?</strong></div>
+      <div class="well" id="well-a"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><b>A</b><p>Calls other programs</p><em></em></div>
+      <div class="well" id="well-b"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><b>B</b><p>Reads live network info</p><em></em></div>
+      <div class="well" id="well-d"><svg viewBox="0 0 100 100" aria-hidden="true"></svg><b>+</b><p>Code can be changed</p><em></em></div>
+    </div>
+    <div class="results">
+      <div class="who"><div><span>Specimen</span><strong id="specimen">Nothing yet</strong></div><div><span>Drawn from</span><strong id="source">Search for a program above</strong></div></div>
+      <p id="status" role="status"></p>
+      <div id="found" hidden>
+      <ul class="facts" id="facts"></ul>
+      <p class="share"><button type="button" id="copy">Copy link</button><button type="button" id="image">Save image</button><a id="post" target="_blank" rel="noopener">Post on X</a></p>
+      <details><summary>Technical details</summary>
+      <table id="results"><thead class="sr"><tr><th>Test</th><th>Result</th></tr></thead><tbody></tbody></table></details>
       </div>
-      <button>Test it</button>
-    </form>
-    <p class="chips" id="chips"></p>
-    <p class="more"><button type="button" class="link" id="net" aria-pressed="false">Use devnet</button><label class="link file">Open a .so file<input id="file" type="file" accept=".so"></label></p>
-  </div>
-  <div class="drop" id="drop" aria-live="polite">
-    <img src="drop.webp" alt="" width="1120" height="1400">
-    <strong id="type">?</strong>
-    <span class="bar"><i id="bar"></i></span>
-  </div>
-</section>
-
-<section class="result" id="result" hidden aria-live="polite">
-  <div class="title"><div><h2 id="name"></h2><p id="where"></p></div>
-    <p class="share"><button type="button" id="copy">Copy link</button><button type="button" id="image">Save image</button><a id="post" target="_blank" rel="noopener">Post on X</a></p></div>
-  <ul class="facts" id="facts"></ul>
-  <details><summary>Technical details</summary><table id="table"><tbody></tbody></table></details>
-  <p class="note">A blood type says what a program can do. It isn't a safety rating.</p>
-</section>
-<p class="oops" id="oops" role="alert" hidden></p>
-
-<section class="types">
-  <h2>How to read it</h2>
-  <dl>
-    <div><dt>A</dt><dd>Can call other programs. Swaps and transfers need this.</dd></div>
-    <div><dt>B</dt><dd>Reads live network info, such as the time or rent.</dd></div>
-    <div><dt>AB</dt><dd>Does both. Most big apps are this type.</dd></div>
-    <div><dt>O</dt><dd>Does neither. It keeps to itself.</dd></div>
-    <div><dt>+</dt><dd>Someone can still change the code.</dd></div>
-    <div><dt>&minus;</dt><dd>Nobody can change the code, ever.</dd></div>
-  </dl>
-</section>
-
-<section class="cta">
-  <div><h2>Built with Blood.</h2><p>The engine that reads these programs is written in <a href="https://blood-lang.org" target="_blank" rel="noopener">Blood</a>, a new programming language from Anomaly. <span id="next">Write your own Solana programs in it, right here.</span></p><a class="button" href="build">Open the editor</a></div>
+    </div>
+    <p class="fine">Analysed in your browser by 52 KB of WebAssembly, written in Blood. A type says what a program can do. It isn't a safety rating.</p>
+  </article>
 </section>
 </main>
-<footer><p>Blood Client is a toolchain for Solana programs, not a validator client. It's independent: not made or endorsed by Anomaly, who make Blood, or by the Solana Foundation.</p><p><strong>It isn't audited.</strong> Don't put real money in a program built with it. <a class="repo" hidden>Read the source</a></p></footer>
+</div>
+
+<div class="page">
+<section id="try">
+  <h2>Try it yourself</h2>
+  <div id="devnet" hidden>
+    <h3>Check our programs on devnet</h3>
+    <p>These run on Solana's test network. Each check downloads the live program and compares its fingerprint with the build we published.</p>
+    <table class="live"><thead class="sr"><tr><th>Program</th><th>Address</th><th>Check</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="open"><div><h3>Write a program in your browser</h3><p>Pick an example, plant a bug in it, and watch the tests catch it. There's nothing to install.</p></div><a class="button" href="build">Open the editor</a></div>
+  <p id="soon" class="fine" hidden>The source isn't public yet, so you can't install the tools on your own computer today.</p>
+  <div class="steps" hidden>
+    <div>
+      <h3>1. Install</h3>
+      <p>For a Mac with Apple Silicon, or Linux. The last step downloads Solana's LLVM, about 430 MB.</p>
+      <div class="code"><button type="button">Copy</button><pre><code>curl -fsSLO https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh
+sh install.sh --version 0.0.21
+git clone <span class="clone">https://github.com/chaincooks/blood-client</span>
+cd blood-client &amp;&amp; ./install.sh
+export PATH="$HOME/.blood/bin:$PWD/bin:$PATH"</code></pre></div>
+    </div>
+    <div>
+      <h3>2. Build and test a program</h3>
+      <p>You get a working counter with fuzz tests. None of this needs a validator, a wallet or SOL.</p>
+      <div class="code"><button type="button">Copy</button><pre><code>bloodc new my-app
+cd my-app
+bloodc test
+bloodc build
+bloodc inspect target/counter.so</code></pre></div>
+    </div>
+    <div>
+      <h3>3. Put it on devnet</h3>
+      <p>Deploy with Solana's own command, using a devnet wallet. Blood Client never asks for a key.</p>
+      <div class="code"><button type="button">Copy</button><pre><code>solana program deploy target/counter.so -u devnet
+bloodc verify PROGRAM_ID target/counter.so -u devnet</code></pre></div>
+    </div>
+  </div>
+</section>
+
+<section id="write" class="split">
+  <div>
+    <h2>Token code you can read</h2>
+    <p>This is the taker's side of our escrow, which swaps two SPL tokens in one transaction. <code>sol.token.open</code> refuses anything that isn't a real token account, and <code>transfer</code> fails unless the money arrives.</p>
+    <p>An account is an offset into one borrowed block of memory. Your contract has no raw pointers, every read is bounds-checked, and overflow stops the program.</p>
+    <dl><div><dt>Counter, add</dt><dd>463 CU</dd></div><div><dt>Vault, withdraw</dt><dd>708 CU</dd></div><div><dt>Escrow, swap two tokens and close</dt><dd>6,276 CU</dd></div></dl>
+    <p class="fine">Compute units on Agave 4.5.0's local validator. The escrow's figure varies a little with its addresses.</p>
+  </div>
+<pre><code><b>let</b> pays = sol.token.open(mem, tx.account(4)?)?
+<b>let</b> gets = sol.token.open(mem, tx.account(5)?)?
+<b>let</b> paid = sol.token.open(mem, tx.account(6)?)?
+taker.require_signer(mem)?
+check(mem, tx, maker, offer, vault)?
+
+<i>// The maker could cancel and reopen the same offer
+// at a worse price just before this runs.</i>
+<b>let</b> want = offer.read_u64(mem, PRICE)?
+<b>if</b> tx.arg_u64(mem, 1)? != offer.read_u64(mem, GAVE)?
+    || tx.arg_u64(mem, 9)? != want {
+    <b>fail</b> .Custom { code: CHANGED }
+}
+paid.require_holder(mem, maker.key(mem))?
+paid.require_mint(mem, offer.read_key(mem, WANTS)?)?
+sol.token.transfer(<b>mut</b> mem, program, pays, paid, taker, want, none)?
+settle(<b>mut</b> mem, maker, offer, vault, gets, program)?</code></pre>
+</section>
+
+<section id="fuzz" class="split flip">
+  <div>
+    <h2>Fuzz the contract you ship</h2>
+    <p>In Blood, a function lists the services it <code>needs</code>. Blood Client makes Solana's syscalls one of those services, so a test can answer them. Your contract runs natively, unchanged, with no validator.</p>
+    <p>The test world enforces Solana's own rules: no lamports from nowhere, no writes to accounts you don't own, no edits to a token balance.</p>
+    <p>We planted ten security bugs in copies of the examples, such as a missing signature check and paying in the wrong token. The tests caught all ten.</p>
+    <p class="fine">Test code shortened from <code>programs/escrow</code>.</p>
+  </div>
+<pre><code><b>test</b> "nobody loses tokens they didn't agree to swap"
+    (seed: u64, <b>mut</b> random: std.Tape) {
+    <b>let</b> w = world()
+    <i>// ... open an offer, then for each random step:</i>
+    who[random.pick(who.len())] = random.pick(COUNT)
+    w.sign(MAKER, random.pick(3) != 0)
+    <b>let</b> got = call(<b>mut</b> w, data, who)
+
+    <b>assert</b> !(got <b>is</b> .Illegal { .. })
+    <b>if</b> !taker_signed {
+        <b>assert</b> w.tokens(TAKER_A) >= taker_a
+    }
+    <b>if</b> !maker_signed && their_a_left {
+        <b>assert</b> w.tokens(MAKER_B) > maker_b
+    }
+}</code></pre>
+</section>
+
+<section id="limits">
+  <h2>What it can't do yet</h2>
+  <ul>
+    <li><strong>It isn't audited.</strong> Blood is pre-alpha and its ownership checker has known gaps. Use devnet, and don't put real money in a program built with this.</li>
+    <li><strong>No heap on chain.</strong> A contract can't use <code>Vec</code> or <code>Map</code>. The build tells you if you try.</li>
+    <li><strong>Original SPL Token only.</strong> Token-2022 accounts are refused, because its extensions can change what a transfer does.</li>
+    <li><strong>No generated clients.</strong> There's no IDL yet, so you encode instructions by hand.</li>
+    <li><strong>Fuzzing isn't proof.</strong> It finds bugs. It can't show there are none.</li>
+  </ul>
+</section>
+</div>
+<footer>
+  <strong>Blood Client</strong>
+  <p>A toolchain for Solana programs, not a validator client. It's an independent project, not made or endorsed by Anomaly, who make Blood, or by the Solana Foundation. MIT licensed. <a class="repo" hidden>Read the source</a></p>
+</footer>
 <script type="module" src="check.js"></script>
 </body>
 </html>

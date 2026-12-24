@@ -1,0 +1,1 @@
+{ "name": "blood-client-site", "private": true, "type": "module", "engines": { "node": "24.x" }, "dependencies": { "@vercel/sandbox": "5.4.1" } }

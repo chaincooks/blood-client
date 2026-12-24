@@ -1,4 +1,4 @@
-import { $, make, num, inspect, copy, save } from './core.js'
+import { $, REPO, make, num, inspect, copy, save } from './core.js'
 const RPC = { mainnet: 'https://solana-rpc.publicnode.com', devnet: 'https://api.devnet.solana.com' }
 const UPGRADEABLE = 'BPFLoaderUpgradeab1e11111111111111111111111', FIXED = ['BPFLoader2111111111111111111111111111111111', 'BPFLoader1111111111111111111111111111111111']
 const KNOWN = [
@@ -87,112 +87,154 @@ function ownName(bytes) {
 }
 
 // ---- Showing it -----------------------------------------------------------------------------
-let now = null, turn = 0, cluster = 'mainnet'
-const typeOf = (r, chain) => r.read ? r.kind + (chain ? (chain.authority ? '+' : '−') : '') : '?'
+let now = null, turn = 0
+const typeOf = (r, chain) => r.read ? r.kind + (chain ? (chain.authority ? '+' : '\u2212') : '') : '?'
 
 function facts(r, chain) {
   const out = []
-  if (chain) out.push(!chain.authority ? ['no', 'Nobody can change its code.', 'It will stay exactly as it is today.']
-    : chain.wallet ? ['yes', 'One wallet can change its code.', `Whoever controls ${short(chain.authority)} can replace it at any time.`]
-    : ['yes', 'Its code can be changed.', `Another program holds the key (${short(chain.authority)}). That's often a group that has to approve changes together.`])
-  if (chain?.time) out.push(['info', `Last changed ${chain.exact ? '' : 'about '}${ago(chain.time)}.`.replace('about in', 'in'), chain.exact ? new Date(chain.time * 1000).toLocaleDateString('en-US', { dateStyle: 'long' }) : new Date(chain.time * 1000).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })])
-  if (!r.read) return [...out, ['info', "We couldn't read its code.", 'So it has no blood type.']]
+  if (chain) out.push(!chain.authority ? [false, 'Nobody can change its code.', 'It will stay exactly as it is today.']
+    : chain.wallet ? [true, 'One wallet can change its code.', `Whoever controls ${short(chain.authority)} can replace it at any time.`]
+    : [true, 'Its code can be changed.', `Another program holds the key (${short(chain.authority)}). That's often a group that has to approve changes together.`])
+  if (chain?.time) out.push([null, `Last changed ${chain.exact ? '' : 'about '}${ago(chain.time)}.`.replace('about in', 'in'), chain.exact ? new Date(chain.time * 1000).toLocaleDateString('en-US', { dateStyle: 'long' }) : new Date(chain.time * 1000).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })])
+  if (!r.read) return [...out, [null, "We couldn't read its code.", 'So it has no blood type.']]
   const a = r.kind.includes('A'), b = r.kind.includes('B')
-  out.push([a ? 'yes' : 'no', a ? 'It can call other programs.' : "It can't call other programs.", a ? 'Swaps and token transfers need this.' : 'Whatever it does, it does alone.'])
-  out.push([b ? 'yes' : 'no', b ? 'It reads live network info.' : "It doesn't ask for live network info.", b ? 'Such as the time or rent.' : 'It never asks the runtime for the time or rent.'])
-  if (r.unknown) out.push(['info', `It uses ${r.unknown} feature${r.unknown > 1 ? 's' : ''} we don't recognise.`, 'They may be new.'])
+  out.push([a, a ? 'It can call other programs.' : "It can't call other programs.", a ? 'Swaps and token transfers need this.' : 'Whatever it does, it does alone.'])
+  out.push([b, b ? 'It reads live network info.' : "It doesn't ask for live network info.", b ? 'Such as the time or rent.' : 'It never asks the runtime for the time or rent.'])
+  if (r.unknown) out.push([null, `It uses ${r.unknown} feature${r.unknown > 1 ? 's' : ''} we don't recognise.`, 'They may be new.'])
   return out
 }
 
-function show(r, who, chain) {
-  now = { r, who, chain, type: typeOf(r, chain) }
-  $('type').textContent = now.type; $('type').className = `n${now.type.length}`
-  $('name').textContent = who.name; $('where').textContent = who.where
-  $('facts').replaceChildren(...facts(r, chain).map(([kind, head, more]) => make('li', { className: kind }, make('strong', {}, head), make('span', {}, more))))
-  const rows = [['Address', who.address], ['Upgrade key', chain ? chain.authority ?? 'None' : ''], ['Bytecode', `sBPF v${r.version}`], ['Size', `${num(r.size)} bytes${r.read ? `, ${num(r.instructions)} instructions` : ''}`], ['Last changed in slot', chain?.slot ? num(chain.slot) : ''], ['Syscalls', r.syscalls.join(', ')], ['Fingerprint (SHA-256, without padding)', r.hash]]
-  $('table').tBodies[0].replaceChildren(...rows.filter(([, v]) => v).map(([k, v]) => make('tr', {}, make('th', { scope: 'row' }, k), make('td', {}, v))))
-  const shareable = !!who.address
-  $('copy').hidden = $('post').hidden = !shareable
-  if (shareable) $('post').href = `https://x.com/intent/post?${new URLSearchParams({ text: `${who.name} is blood type ${now.type}\n\nwhat's yours?`, url: location.href })}`
-  $('result').hidden = false; $('hero').classList.add('done')
+/** A drop of blood in a well, as circles. It clumps for yes, and stays smooth for no. */
+function drops(id, state, seed) {
+  let x = (parseInt(seed.slice(0, 7), 16) ^ (id.charCodeAt(5) * 7919)) || 1
+  const random = () => (x = (x * 48271) % 2147483647) / 2147483647
+  if (state === false) return [[50, 50, 34, '#b4101a'], [41, 39, 11, '#c93039']]
+  if (!state) return []
+  return [[50, 50, 34, '#efb1ab'], ...Array.from({ length: 70 }, (_, i) => { const a = random() * 6.283, d = Math.sqrt(random()) * 31; return [50 + d * Math.cos(a), 50 + d * Math.sin(a), 1.4 + random() * 4.2, i % 3 ? '#b4101a' : '#8c0a13'] })]
+}
+const WELLS = ['well-a', 'well-b', 'well-d']
+function wells(states, seed) {
+  WELLS.forEach((id, i) => {
+    const box = $(id), s = states[i]
+    box.querySelector('svg').replaceChildren(...drops(id, s, seed).map(([cx, cy, r, fill]) => { const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); for (const [k, v] of Object.entries({ cx: cx.toFixed(1), cy: cy.toFixed(1), r: r.toFixed(1), fill })) c.setAttribute(k, v); return c }))
+    box.classList.toggle('yes', s === true)
+    box.querySelector('em').textContent = s === true ? 'Yes' : s === false ? 'No' : s ?? ''
+  })
 }
 
+function show(r, who, chain) {
+  const states = [r.read ? r.kind.includes('A') : 'Unreadable', r.read ? r.kind.includes('B') : 'Unreadable', chain ? !!chain.authority : 'Not on chain']
+  now = { r, who, chain, states, type: typeOf(r, chain) }
+  $('type').textContent = r.read ? now.type : "Can't be typed"; $('type').className = r.read ? '' : 'none'
+  wells(states, r.hash)
+  $('specimen').textContent = who.name; $('source').textContent = who.where
+  $('facts').replaceChildren(...facts(r, chain).map(([yes, head, more]) => make('li', { className: yes ? 'yes' : '' }, make('strong', {}, head), make('span', {}, more))))
+  const rows = [['Address', who.address], ['Upgrade key', chain ? chain.authority ?? 'None' : ''], ['Bytecode', `sBPF v${r.version}`], ['Size', `${num(r.size)} bytes${r.read ? `, ${num(r.instructions)} instructions` : ''}`], ['Last changed in slot', chain?.slot ? num(chain.slot) : ''], ['Syscalls', r.syscalls.join(', ')], ['Fingerprint', r.hash, 'SHA-256 without padding. Compare it with a build you trust.']]
+  $('results').tBodies[0].replaceChildren(...rows.filter(([, v]) => v).map(([k, v, more]) => make('tr', {}, make('th', { scope: 'row' }, k), make('td', {}, v, more && make('small', {}, more)))))
+  $('copy').hidden = $('post').hidden = !who.link
+  if (who.link) $('post').href = `https://x.com/intent/post?${new URLSearchParams({ text: `${who.name} is blood type ${now.type}\n\nwhat's yours?`, url: location.href })}`
+  $('found').hidden = false; $('status').textContent = ''
+}
+
+const button = document.querySelector('#form button')
+function clear(message = '', bad = false) {
+  $('found').hidden = true; $('type').textContent = '?'; $('type').className = ''; wells([null, null, null], '1')
+  $('status').textContent = message; $('status').className = bad ? 'bad' : ''
+}
 async function run(who, get) {
   const mine = ++turn
   document.title = `${who.name}: blood type`
-  $('oops').hidden = true; $('result').hidden = true; $('hero').classList.remove('done')
-  $('type').textContent = ''; $('drop').classList.add('busy'); $('bar').style.width = '4%'
+  clear('Drawing a sample…'); $('specimen').textContent = who.name; $('source').textContent = who.where; button.disabled = true
   try {
-    const chain = await get((f) => { if (mine === turn) $('bar').style.width = `${4 + f * 92}%` })
+    const chain = await get((f) => { if (mine === turn) $('status').textContent = `Drawing a sample… ${Math.round(f * 100)}%` })
     const r = await inspect(chain.bytes)
     if (mine !== turn) return
     const own = who.known ? null : ownName(chain.bytes)
-    if (own) { who.name = own; who.where = `Name given by the program itself · ${who.where}` }
+    if (own) { who.name = own; who.where += '. The program gives itself this name.' }
     show(r, who, 'authority' in chain ? chain : null)
-  } catch (e) {
-    if (mine !== turn) return
-    $('type').textContent = '?'; $('type').className = 'n1'; $('oops').textContent = e.message; $('oops').hidden = false
-  } finally { if (mine === turn) $('drop').classList.remove('busy') }
+  } catch (e) { if (mine === turn) clear(e.message, true) } finally { if (mine === turn) button.disabled = false }
 }
 
 function test(address, push = true) {
-  const known = KNOWN.find(([, a]) => a === address)
-  if (push) history.pushState(null, '', `?p=${address}${cluster === 'devnet' ? '&on=devnet' : ''}`)
-  run({ name: known && cluster === 'mainnet' ? known[0] : short(address), known: !!known && cluster === 'mainnet', address, where: `${address} · Solana ${cluster}` }, (f) => download(cluster, address, f))
+  const on = $('cluster').value, known = on === 'mainnet' && KNOWN.find(([, a]) => a === address)
+  if (push) history.pushState(null, '', `?p=${address}${on === 'devnet' ? '&on=devnet' : ''}`)
+  run({ name: known ? known[0] : short(address), known: !!known, address, link: true, where: `Solana ${on}` }, (f) => download(on, address, f))
 }
 
 // ---- Search ---------------------------------------------------------------------------------
 const q = $('q'), list = $('list')
 let picked = -1
 const matches = () => { const s = q.value.trim().toLowerCase(); return s && !isAddress(q.value.trim()) ? KNOWN.filter(([n]) => n.toLowerCase().includes(s)).slice(0, 6) : [] }
+const closed = () => { list.hidden = true; q.setAttribute('aria-expanded', 'false'); q.removeAttribute('aria-activedescendant') }
 function suggest() {
-  const m = matches(); picked = -1
+  const m = matches(); picked = -1; closed()
   list.replaceChildren(...m.map(([n, a], i) => { const li = make('li', { id: `o${i}`, role: 'option' }, make('b', {}, n), make('span', {}, short(a))); li.addEventListener('pointerdown', (e) => { e.preventDefault(); choose(n, a) }); return li }))
-  list.hidden = !m.length; q.setAttribute('aria-expanded', String(!!m.length)); q.removeAttribute('aria-activedescendant')
+  if (m.length) { list.hidden = false; q.setAttribute('aria-expanded', 'true') }
 }
-function choose(name, address) { q.value = name; list.hidden = true; q.setAttribute('aria-expanded', 'false'); setNet('mainnet'); test(address) }
-function setNet(to) { cluster = to; $('net').textContent = to === 'devnet' ? 'On devnet. Use mainnet' : 'Use devnet'; $('net').setAttribute('aria-pressed', String(to === 'devnet')) }
-q.addEventListener('input', suggest)
-q.addEventListener('blur', () => { list.hidden = true })
+function choose(name, address) { q.value = name; closed(); $('cluster').value = 'mainnet'; test(address) }
+q.addEventListener('input', suggest); q.addEventListener('blur', closed)
 q.addEventListener('keydown', (e) => {
   const n = list.children.length
-  if (e.key === 'Escape') list.hidden = true
+  if (e.key === 'Escape') closed()
   if (list.hidden || !n || !['ArrowDown', 'ArrowUp'].includes(e.key)) return
-  e.preventDefault(); picked = (picked + (e.key === 'ArrowDown' ? 1 : n + (picked < 0 ? 1 : 0) - 1)) % n
+  e.preventDefault(); picked = e.key === 'ArrowDown' ? (picked + 1) % n : picked <= 0 ? n - 1 : picked - 1
   for (const [i, li] of [...list.children].entries()) li.setAttribute('aria-selected', String(i === picked))
   q.setAttribute('aria-activedescendant', `o${picked}`)
 })
 $('form').addEventListener('submit', (e) => {
   e.preventDefault()
-  const s = q.value.trim(), m = matches(), hit = m[Math.max(picked, 0)]
-  if (isAddress(s)) return test(s)
+  const s = q.value.trim(), hit = matches()[Math.max(picked, 0)]
+  if (isAddress(s)) { closed(); return test(s) }
   if (hit) return choose(...hit)
-  turn++; $('drop').classList.remove('busy'); $('result').hidden = true; $('hero').classList.remove('done'); $('type').textContent = '?'; $('type').className = 'n1'
-  $('oops').textContent = s ? `We don't know "${s}" by name. Paste its program address instead.` : 'Type a name, such as Orca, or paste a program address.'; $('oops').hidden = false
+  turn++; button.disabled = false; $('specimen').textContent = $('source').textContent = 'Nothing yet'
+  clear(s ? `We don't know "${s}" by name. Paste its program address instead.` : 'Type a name, such as Orca, or paste a program address.', true)
 })
-$('chips').append('Try ', ...KNOWN.slice(0, 5).map(([n, a]) => { const b = make('button', { type: 'button' }, n); b.addEventListener('click', () => choose(n, a)); return b }))
-$('net').addEventListener('click', () => { setNet(cluster === 'devnet' ? 'mainnet' : 'devnet'); q.focus() })
-$('file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) { history.pushState(null, '', location.pathname); run({ name: f.name, known: true, where: 'From your computer. It stays there.' }, async () => ({ bytes: new Uint8Array(await f.arrayBuffer()) })) } e.target.value = '' })
+const pick = (text, f) => { const b = make('button', { type: 'button' }, text); b.addEventListener('click', f); return b }
+const ours = (name) => { history.pushState(null, '', location.pathname); run({ name: `${name}, our example`, known: true, where: 'this site' }, async () => ({ bytes: new Uint8Array(await (await fetch(`programs/${name}.so`)).arrayBuffer()) })) }
+const file = make('input', { type: 'file', accept: '.so', id: 'file' })
+$('tries').append(...KNOWN.slice(0, 4).flatMap(([n, a]) => [pick(n, () => choose(n, a)), ', ']), pick('SPL Token', () => choose(...KNOWN[5])), ', ', pick('our escrow', () => ours('escrow')), ' or ', make('label', { className: 'file' }, 'a .so file', file))
+file.addEventListener('change', () => { const f = file.files[0]; if (f) { history.pushState(null, '', location.pathname); run({ name: f.name, known: true, where: 'your computer (it stays there)' }, async () => ({ bytes: new Uint8Array(await f.arrayBuffer()) })) } file.value = '' })
 
 // ---- Sharing --------------------------------------------------------------------------------
 $('copy').addEventListener('click', () => copy($('copy'), location.href))
 $('image').addEventListener('click', async () => {
-  await document.fonts.ready
-  const c = make('canvas', { width: 1600, height: 900 }), g = c.getContext('2d'), img = document.querySelector('#drop img')
-  await img.decode()
-  const text = (s, x, y, size, color, weight = 600, max) => { g.fillStyle = color; g.font = `${weight} ${size}px Inter, sans-serif`; g.letterSpacing = `${-size * .04}px`; g.fillText(s, x, y, max) }
-  g.fillStyle = '#000'; g.fillRect(0, 0, 1600, 900); g.drawImage(img, 850, -10, 736, 920)
-  g.textAlign = 'center'; text(now.type, 1212, 610, now.type.length > 2 ? 180 : 230, '#fff'); g.textAlign = 'left'
-  text(now.who.name, 100, 190, 84, '#f5f5f7', 600, 780); text('Blood type', 100, 250, 34, '#86868b', 500)
-  facts(now.r, now.chain).slice(0, 4).forEach(([, head], i) => text(head, 100, 400 + i * 66, 36, '#f5f5f7', 500, 780))
-  text('Blood Client', 100, 800, 30, '#f5f5f7')
+  await Promise.all(['800 40px Archivo', '500 40px Archivo'].map((f) => document.fonts.load(f)))
+  const c = make('canvas', { width: 1600, height: 900 }), g = c.getContext('2d')
+  const text = (s, x, y, size, color, weight, max, stretch = 'expanded') => { g.fillStyle = color; g.font = `${weight} ${size}px Archivo, sans-serif`; g.fontStretch = stretch; g.letterSpacing = `${weight > 700 ? -size * .03 : 0}px`; g.fillText(s, x, y, max) }
+  g.fillStyle = '#b4101a'; g.fillRect(0, 0, 1600, 900); g.fillStyle = '#fff'; g.fillRect(1000, 0, 600, 900)
+  text('Blood type', 90, 130, 34, '#fff', 500, 800, 'normal'); text(now.type, 78, 400, now.type.length > 2 ? 330 : 380, '#fff', 800, 860)
+  text(now.who.name, 90, 530, 72, '#fff', 800, 830)
+  facts(now.r, now.chain).slice(0, 4).forEach(([, head], i) => text(head, 90, 612 + i * 48, 32, '#fff', 500, 830, 'normal'))
+  text('Blood Client', 90, 840, 32, '#fff', 800)
+  WELLS.forEach((id, i) => {
+    const y = 50 + i * 272, k = 2.4
+    g.fillStyle = '#fbe9e6'; g.beginPath(); g.arc(1070 + 120, y + 120, 120, 0, 7); g.fill()
+    for (const [cx, cy, r, fill] of drops(id, now.states[i], now.r.hash)) { g.fillStyle = fill; g.beginPath(); g.arc(1070 + cx * k, y + cy * k, r * k, 0, 7); g.fill() }
+    const s = now.states[i]; text(['A', 'B', '+'][i], 1345, y + 115, 76, '#26090b', 800); text(s === true ? 'Yes' : s === false ? 'No' : s, 1345, y + 165, 32, s === true ? '#b4101a' : '#6f4a4c', 500, 230, 'normal')
+  })
   c.toBlob((b) => save(`${now.who.name.replace(/[^\w-]+/g, '-')}-blood-type.png`, b), 'image/png')
 })
 
 function open() {
   const p = new URLSearchParams(location.search), a = p.get('p')
-  setNet(p.get('on') === 'devnet' ? 'devnet' : 'mainnet')
+  $('cluster').value = p.get('on') === 'devnet' ? 'devnet' : 'mainnet'
   if (a && isAddress(a)) { q.value = KNOWN.find(([, k]) => k === a)?.[0] ?? a; test(a, false) }
-  else { turn++; $('result').hidden = $('oops').hidden = true; $('hero').classList.remove('done'); $('type').textContent = '?'; $('type').className = 'n1' }
+  // Something real to look at, without waiting for the network.
+  else run({ name: 'vault, our example', known: true, where: 'this site' }, async () => ({ bytes: new Uint8Array(await (await fetch('programs/vault.so')).arrayBuffer()) }))
 }
 addEventListener('popstate', open); open()
+
+// ---- Installing, and our programs on devnet -------------------------------------------------
+document.querySelector('.steps').hidden = !REPO; $('soon').hidden = !!REPO
+for (const b of document.querySelectorAll('.code button')) b.addEventListener('click', () => copy(b, b.parentElement.querySelector('code').textContent))
+const published = await fetch('programs.json').then((r) => r.json()).catch(() => [])
+for (const p of published.filter((p) => p.devnet)) {
+  const check = make('td', { role: 'status' }), b = pick('Verify', async () => {
+    b.disabled = true; b.textContent = 'Checking…'
+    try {
+      const { bytes } = await download('devnet', p.devnet, () => {}), same = (await inspect(bytes)).hash === p.sha256
+      check.replaceChildren(make('span', { className: same ? 'match' : '' }, same ? 'Match: exactly our build' : 'Different from our build'))
+    } catch (e) { b.disabled = false; b.textContent = 'Try again'; check.replaceChildren(make('small', {}, `${e.message} `), b) }
+  })
+  check.append(b); document.querySelector('.live tbody').append(make('tr', {}, make('th', { scope: 'row' }, p.name), make('td', {}, p.devnet), check)); $('devnet').hidden = false
+}

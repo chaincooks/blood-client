@@ -1,18 +1,16 @@
 #!/bin/bash
-# Makes target/public: the site without the code editor, which can't be public until its compile
-# service runs somewhere isolated.
+# Makes target/public, the folder that's deployed: the site, and its compile service.
 set -euo pipefail
-cd "$(dirname "$0")/.."; P=target/public; mkdir -p "$P"
-find "$P" -maxdepth 1 -type f -delete
-for f in avatar.png check.js core.js drop.webp index.html inspect.wasm mark.svg mark.webp og.png style.css vercel.json; do command cp -f "site/$f" "$P/$f"; done
-python3 - "$P/index.html" <<'PY'
-import re, sys
-p = sys.argv[1]; s = open(p).read()
-for pattern, new in [(r'<nav>.*?</nav>', '<nav><a class="repo" hidden>GitHub</a></nav>'), (r'<a class="button" href="build">.*?</a>', ''),
-                     (r'<span id="next">.*?</span>', "Soon you'll be able to write your own Solana programs in it here."), (r' Then write your own in Blood\.', '')]:
-    s, n = re.subn(pattern, lambda _: new, s, flags=re.S)
-    assert n, pattern
-assert 'href="build"' not in s
-open(p, 'w').write(s)
+cd "$(dirname "$0")/.."; P=target/public
+find "$P" -mindepth 1 -maxdepth 1 ! -name .vercel ! -name node_modules -exec rm -rf {} +
+mkdir -p "$P/public/programs" "$P/api"
+for f in avatar.png build.html build.js check.js core.js examples.json index.html inspect.wasm mark.svg og.png programs.json style.css; do command cp -f "site/$f" "$P/public/$f"; done
+command cp -f site/programs/*.so "$P/public/programs/"
+command cp -f server/api/build.js "$P/api/build.js"
+command cp -f server/package.json "$P/package.json"
+python3 - "$P/vercel.json" <<'PY'
+import json, sys
+c = json.load(open('site/vercel.json')); c['functions'] = {'api/build.js': {'maxDuration': 60}}; c['outputDirectory'] = 'public'
+json.dump(c, open(sys.argv[1], 'w'), indent=2)
 PY
-ls "$P"
+find "$P" -type f ! -path '*/node_modules/*' ! -path '*/.vercel/*' | sort
