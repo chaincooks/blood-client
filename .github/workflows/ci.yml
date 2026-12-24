@@ -1,0 +1,20 @@
+name: ci
+on: [push, pull_request]
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh
+          sh install.sh --version 0.0.21
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/bloodsol, key: platform-tools-v1.59 }
+      - run: ./install.sh
+      - run: blood check && blood test counter vault escrow bloodsol
+      - run: ./bin/bloodsol build && ./bin/bloodsol inspect target/vault.so
+      # The same source has to give the same bytes on Linux as on the Mac that published them.
+      - run: node tests/published.mjs
