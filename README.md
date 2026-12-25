@@ -2,7 +2,7 @@
 
 **Solana programs, written in [Blood](https://github.com/anomalyco/blood).** Compile them, fuzz them without a validator, and check what's really on chain.
 
-[Find your program's blood type](https://blood-client-sol.vercel.app)
+**[Find your program's blood type](https://www.bloodclient.tech)** · [Write one in your browser](https://www.bloodclient.tech/build) · [X](https://x.com/blood_compute)
 
 > [!WARNING]
 > Blood Client is new and unaudited, and Blood is pre-alpha with known gaps in its ownership checker. Use devnet. Don't put real money in a program built with this.
@@ -87,11 +87,11 @@ Agave 4.5.0, local validator, default build:
 
 | Program | Instruction | Compute units |
 |---|---|---|
-| counter (11,128 bytes) | increment | 463 |
-| vault (17,912 bytes) | open, with a derived address | 4,105 |
+| counter (11,120 bytes) | increment | 463 |
+| vault (17,904 bytes) | open, with a derived address | 4,105 |
 | | deposit | 1,478 |
 | | withdraw | 708 |
-| escrow (30,752 bytes) | make an offer | 12,753 |
+| escrow (30,744 bytes) | make an offer | 12,753 |
 | | take it, and close it | 6,276 |
 | | cancel | 4,260 |
 
@@ -120,7 +120,6 @@ Mainnet stopped accepting new v0 to v2 programs, so Blood Client only builds v3.
 - No IDL or generated client.
 - 64 accounts per instruction, 8 seeds of up to 32 bytes.
 - `verify` proves which file is deployed, not that the program is safe.
-- `inspect` reads the code of v3 programs only.
 
 ## Layout
 
