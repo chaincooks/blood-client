@@ -226,6 +226,7 @@ addEventListener('popstate', open); open()
 
 // ---- Installing, and our programs on devnet -------------------------------------------------
 document.querySelector('.steps').hidden = !REPO; $('soon').hidden = !!REPO
+$('copy-ca').addEventListener('click', () => copy($('copy-ca'), $('ca').textContent))
 for (const b of document.querySelectorAll('.code button')) b.addEventListener('click', () => copy(b, b.parentElement.querySelector('code').textContent))
 const published = await fetch('programs.json').then((r) => r.json()).catch(() => [])
 for (const p of published.filter((p) => p.devnet)) {
