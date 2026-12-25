@@ -11,7 +11,7 @@ It's a toolchain, not a validator client. Blood Client is an independent project
 
 ## Start
 
-You need macOS on Apple Silicon or Linux, [Blood 0.0.21](https://github.com/anomalyco/blood#get-started) and, for the VM tests, the Solana CLI and Node.
+You need macOS on Apple Silicon, or Linux with Clang 16 or newer (`sudo apt install clang lld`). You also need [Blood 0.0.21](https://github.com/anomalyco/blood#get-started) and, for the VM tests, the Solana CLI and Node.
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh

@@ -1,6 +1,5 @@
-// Set this to https://github.com/chaincooks/blood-client once the repository is public, and the
-// GitHub links and install steps appear.
-export const REPO = ''
+// Empty hides the GitHub links and install steps.
+export const REPO = 'https://github.com/chaincooks/blood-client'
 export const $ = (id) => document.getElementById(id)
 export const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== '')); return e }
 export const num = (n) => n.toLocaleString('en-US')
