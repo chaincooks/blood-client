@@ -82,8 +82,8 @@
     <div>
       <h3>1. Install</h3>
       <p>For a Mac with Apple Silicon, or Linux with Clang 16 or newer (<code>sudo apt install clang lld</code>). The last step downloads Solana's LLVM, about 430 MB.</p>
-      <div class="code"><button type="button">Copy</button><pre><code>curl -fsSLO https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh
-sh install.sh --version 0.0.21
+      <div class="code"><button type="button">Copy</button><pre><code>curl -fsSL -o get-blood.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh
+sh get-blood.sh --version 0.0.21
 git clone <span class="clone">https://github.com/chaincooks/blood-client</span>
 cd blood-client &amp;&amp; ./install.sh
 export PATH="$HOME/.blood/bin:$PWD/bin:$PATH"</code></pre></div>
