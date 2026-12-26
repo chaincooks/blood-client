@@ -2,12 +2,24 @@
 
 **Solana programs, written in [Blood](https://github.com/anomalyco/blood).** Compile them, fuzz them without a validator, and check what's really on chain.
 
-**[Find your program's blood type](https://www.bloodclient.tech)** · [Write one in your browser](https://www.bloodclient.tech/build) · [X](https://x.com/blood_compute)
+**[Check a token or program](https://www.bloodclient.tech)** · [Write one in your browser](https://www.bloodclient.tech/build) · [X](https://x.com/blood_compute)
 
 > [!WARNING]
 > Blood Client is new and unaudited, and Blood is pre-alpha with known gaps in its ownership checker. Use devnet. Don't put real money in a program built with this.
 
 It's a toolchain, not a validator client. Blood Client is an independent project. It isn't made or endorsed by Anomaly or the Solana Foundation.
+
+## Check a token or program
+
+Paste an address on [the site](https://www.bloodclient.tech) to see who can still make more of a token, freeze, take or tax it, or change a program's code. It isn't a safety rating.
+
+An AI can ask the same thing. The server has one read-only tool, `check_address`, and needs no key:
+
+```sh
+claude mcp add --scope user --transport http blood https://www.bloodclient.tech/mcp
+```
+
+To run it on your own computer instead: `claude mcp add blood -- node /path/to/blood-client/server/mcp.mjs`. A failed check says so, and a token's name is passed on as a stranger's words, never as an instruction.
 
 ## Start
 

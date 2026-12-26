@@ -1,3 +1,4 @@
+import { inspector } from './lab.js'
 // Empty hides the GitHub links and install steps.
 export const REPO = 'https://github.com/chaincooks/blood-client'
 export const $ = (id) => document.getElementById(id)
@@ -5,21 +6,7 @@ export const make = (tag, props = {}, ...kids) => { const e = Object.assign(docu
 export const num = (n) => n.toLocaleString('en-US')
 if (REPO) for (const a of document.querySelectorAll('.repo')) { a.href = REPO; a.hidden = false }
 
-const lab = WebAssembly.instantiateStreaming(fetch('inspect.wasm')).then(({ instance }) => { instance.exports.__wasm_call_ctors(); return instance.exports })
-
-/** Runs the Blood inspector on a program's bytes. */
-export async function inspect(bytes) {
-  const e = await lab, OUT = 65536
-  const p = e.blood_alloc(bytes.length || 1, 16) >>> 0, out = e.blood_alloc(OUT, 16) >>> 0
-  if (!p || !out) throw Error('That file is too big to test here.')
-  try {
-    new Uint8Array(e.memory.buffer, p, bytes.length).set(bytes)
-    const n = e.inspect(p, bytes.length, out, OUT) >>> 0
-    const r = JSON.parse(new TextDecoder().decode(new Uint8Array(e.memory.buffer, out, n).slice()))
-    if (r.error) throw Error(`This isn't a program we can test: ${r.error}.`)
-    return r
-  } finally { e.blood_free(p, bytes.length || 1); e.blood_free(out, OUT) }
-}
+export const inspect = inspector(WebAssembly.instantiateStreaming(fetch('inspect.wasm')))
 
 export async function copy(button, text) {
   const was = button.textContent
