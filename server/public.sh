@@ -1,4 +1,5 @@
 #!/bin/bash
+# vercel.json in the top folder stops a push from replacing the live site.
 # Makes target/public, the folder that's deployed: the site, and its two services: the compiler and the agent check.
 set -euo pipefail
 cd "$(dirname "$0")/.."; P=target/public
