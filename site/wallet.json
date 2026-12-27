@@ -1,1 +1,20 @@
-{ "network": "devnet", "rpc": "https://api.devnet.solana.com", "program": null, "demo": null }
+{
+  "network": "devnet",
+  "rpc": "https://api.devnet.solana.com",
+  "program": "B5udWRmtBg9XioLGtYTJAjAksDwAQLDSf7WuAYHBMtsE",
+  "demo": {
+    "wallet": "6sgFPMjBZvnDPWzT839dRgzWQ45GohpxgrCtQMXw34J5",
+    "agent": "J3wJ69imdGrHjN3dcPGJbHxSMJ9ggUVgha14QuREWDPY",
+    "shops": [
+      [
+        "Corner cafe",
+        "G8DrSJtpFhanvm7iTXZX938cUgJUDpy5cUtcpBF6LpTQ"
+      ],
+      [
+        "Power company",
+        "2MwyKvYz7vWNZTTze4ZrHiX7tsGHKqN5i54rKWkup3gz"
+      ]
+    ],
+    "since": "26mycYhzgmy1By3Fs9JJ7r96axSeRirWbTKpgq5cZRQePUm2gqQWaE9CErywh26cfFNDNsmqfdRWqqDCAeT96c4X"
+  }
+}
