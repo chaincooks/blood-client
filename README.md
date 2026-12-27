@@ -21,6 +21,17 @@ claude mcp add --scope user --transport http blood https://www.bloodclient.tech/
 
 To run it on your own computer instead: `claude mcp add blood -- node /path/to/blood-client/server/mcp.mjs`. A failed check says so, and a token's name is passed on as a stranger's words, never as an instruction.
 
+## A wallet your AI can't empty
+
+[`programs/leash`](programs/leash/main.blood) holds SOL for an AI agent. The agent can pay only addresses you approved, and never more than your limit in any 24 hours. You can pause it or take everything back at any time. It's for test money only: nobody has audited it.
+
+```sh
+blood test leash          # attacks it natively
+bash tests/leash.sh       # runs it on a private local Solana
+```
+
+`server/wallet.mjs` gives the wallet to an AI app over MCP.
+
 ## Start
 
 You need macOS on Apple Silicon, or Linux with Clang 16 or newer (`sudo apt install clang lld`). You also need [Blood 0.0.21](https://github.com/anomalyco/blood#get-started) and, for the VM tests, the Solana CLI and Node.

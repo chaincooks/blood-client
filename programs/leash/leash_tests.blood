@@ -1,0 +1,222 @@
+namespace leash
+
+priv const START: u64 = 1_800_000_000
+priv const DAY: u64 = 86_400
+priv const OWNER_I: u64 = 0
+priv const WALLET_I: u64 = 1
+priv const AGENT_I: u64 = 2
+priv const SHOP: u64 = 3
+priv const THIEF: u64 = 4
+priv const SYSTEM: u64 = 5
+priv const FAKE: u64 = 6
+priv const RICH: u64 = 100_000_000
+
+/// Accounts: 0 owner, 1 their wallet's address, 2 agent, 3 a shop, 4 a thief, 5 system program, 6 a
+/// copy of a wallet that another program owns and that names the thief as owner and agent.
+priv fn world() -> sol.testing.World {
+    let program = sol.testing.key(1000)
+    let system: Vec<u8> = Vec.filled(32, 0)
+    let none: Vec<u8> = []
+    let owner = sol.testing.key(1)
+    let s = sol.Seeds.new()
+    let _ = try s.add(b"leash")
+    let _ = try s.add(owner)
+    let _ = try s.add_u8(0)
+    let _ = try s.add_u8(255)
+    let home = sol.testing.derive(s.bytes(), program)
+    let thief = sol.testing.key(4)
+    let fake: Vec<u8> = Vec.filled(SPACE, 0)
+    fake[0] = 1
+    fake[3] = 1
+    for i in 0..32u64 { fake[8 + i] = thief[i]; fake[40 + i] = thief[i]; fake[288 + i] = thief[i] }
+    sol.store_u64(mut fake, 72, std.u64.MAX)
+
+    let w = sol.testing.World.new(program)
+    let _ = w.add(owner, system, RICH, none, true, true)
+    let _ = w.add(home, system, 0, none, false, true)
+    let _ = w.add(sol.testing.key(2), system, 10_000, none, true, true)
+    let _ = w.add(sol.testing.key(3), system, 10_000, none, false, true)
+    let _ = w.add(thief, system, 10_000, none, true, true)
+    let _ = w.add(system, sol.testing.key(9), 1, none, false, false)
+    let _ = w.add(sol.testing.key(6), sol.testing.key(77), 50_000_000, fake, false, true)
+    w
+}
+
+priv fn call(mut w: sol.testing.World, now: u64, data: Vec<u8>, a: u64, b: u64, c: u64) -> sol.testing.Outcome {
+    let program = w.program.clone()
+    provide { sol.Sys = sol.testing.Local(now.to_i64(), program) } {
+        w.run(data, { mut mem, accounts, at =>
+            let picked: [u64; 4] = [accounts[a], accounts[b], accounts[c], accounts[SYSTEM]]
+            process(mut mem, picked, at)
+        })
+    }
+}
+
+priv fn with(tag: u8, v: u64) -> Vec<u8> {
+    let d: Vec<u8> = Vec.filled(9, tag)
+    sol.store_u64(mut d, 1, v)
+    d
+}
+
+priv fn opening(limit: u64, lamports: u64, bump: u8) -> Vec<u8> {
+    let d: Vec<u8> = Vec.filled(19, 0)
+    sol.store_u64(mut d, 1, limit)
+    sol.store_u64(mut d, 9, lamports)
+    d[18] = bump
+    d
+}
+
+priv fn no(code: u32) -> sol.testing.Outcome { .Failed { code: code.to_u64() } }
+
+/// A wallet with 50,000,000 lamports, a limit of 1,000 and one approved shop.
+priv fn ready() -> sol.testing.World {
+    let w = world()
+    assert call(mut w, START, opening(1_000, 50_000_000, 255), OWNER_I, WALLET_I, AGENT_I) == .Ok
+    assert call(mut w, START, [2], OWNER_I, WALLET_I, SHOP) == .Ok
+    w
+}
+
+test "the agent pays the shop, up to the limit" {
+    let w = ready()
+    assert call(mut w, START, with(1, 600), AGENT_I, WALLET_I, SHOP) == .Ok
+    assert call(mut w, START, with(1, 401), AGENT_I, WALLET_I, SHOP) == no(OVER_LIMIT)
+    assert call(mut w, START, with(1, 400), AGENT_I, WALLET_I, SHOP) == .Ok
+    assert call(mut w, START, with(1, 1), AGENT_I, WALLET_I, SHOP) == no(OVER_LIMIT)
+    assert w.lamports(SHOP) == 11_000 && w.lamports(WALLET_I) == 49_999_000
+}
+
+test "a tricked agent can't pay a stranger, or empty the wallet" {
+    let w = ready()
+    assert call(mut w, START, with(1, 1), AGENT_I, WALLET_I, THIEF) == no(NOT_APPROVED)
+    assert call(mut w, START, with(1, 49_000_000), AGENT_I, WALLET_I, SHOP) == no(OVER_LIMIT)
+    assert call(mut w, START, with(1, std.u64.MAX), AGENT_I, WALLET_I, SHOP) != .Ok
+    assert call(mut w, START, with(1, 0), AGENT_I, WALLET_I, SHOP) == no(NOTHING)
+    assert call(mut w, START, with(1, 1), AGENT_I, WALLET_I, WALLET_I) == no(NOT_APPROVED)
+}
+
+test "the agent can't change its own limits" {
+    let w = ready()
+    for data in [with(4, 9_999_999), [5, 0], [2], [3], [6], with(7, 5), with(7, std.u64.MAX)] {
+        assert call(mut w, START, data.clone(), AGENT_I, WALLET_I, THIEF) == .Failed { code: 9005 }
+    }
+}
+
+test "only the agent's own signature pays" {
+    let w = ready()
+    assert call(mut w, START, with(1, 1), THIEF, WALLET_I, SHOP) == .Failed { code: 9005 }
+    assert call(mut w, START, with(1, 1), OWNER_I, WALLET_I, SHOP) == .Failed { code: 9005 }
+    w.sign(AGENT_I, false)
+    assert call(mut w, START, with(1, 1), AGENT_I, WALLET_I, SHOP) == .Failed { code: 9001 }
+    // A lookalike wallet that another program made.
+    assert call(mut w, START, with(1, 1), THIEF, FAKE, THIEF) == .Failed { code: 9003 }
+}
+
+test "there's no midnight to wait for" {
+    let w = ready()
+    assert call(mut w, START, with(1, 1_000), AGENT_I, WALLET_I, SHOP) == .Ok
+    assert call(mut w, START + DAY - 1, with(1, 1), AGENT_I, WALLET_I, SHOP) == no(OVER_LIMIT)
+    assert call(mut w, START + DAY + 3_600, with(1, 1_000), AGENT_I, WALLET_I, SHOP) == .Ok
+    // Paid in the last second of an hour, then tried 23 hours and one second later.
+    let v = ready()
+    assert call(mut v, START + 3_599, with(1, 1_000), AGENT_I, WALLET_I, SHOP) == .Ok
+    assert call(mut v, START + DAY, with(1, 1), AGENT_I, WALLET_I, SHOP) == no(OVER_LIMIT)
+    // The clock steps back: nothing is forgotten.
+    assert call(mut w, START, with(1, 1), AGENT_I, WALLET_I, SHOP) == no(OVER_LIMIT)
+}
+
+test "the owner stays in charge" {
+    let w = ready()
+    assert call(mut w, START, [5, 1], OWNER_I, WALLET_I, AGENT_I) == .Ok
+    assert call(mut w, START, with(1, 1), AGENT_I, WALLET_I, SHOP) == no(PAUSED)
+    assert call(mut w, START, with(7, 1_000), OWNER_I, WALLET_I, AGENT_I) == .Ok
+    assert call(mut w, START, [5, 0], OWNER_I, WALLET_I, AGENT_I) == .Ok
+    assert call(mut w, START, with(4, 5), OWNER_I, WALLET_I, AGENT_I) == .Ok
+    assert call(mut w, START, with(1, 6), AGENT_I, WALLET_I, SHOP) == no(OVER_LIMIT)
+    assert call(mut w, START, [6], OWNER_I, WALLET_I, THIEF) == .Ok
+    assert call(mut w, START, with(1, 5), AGENT_I, WALLET_I, SHOP) == .Failed { code: 9005 }
+    assert call(mut w, START, with(1, 5), THIEF, WALLET_I, SHOP) == .Ok
+    assert call(mut w, START, [6], OWNER_I, WALLET_I, OWNER_I) == no(BAD_AGENT)
+    assert call(mut w, START, [3], OWNER_I, WALLET_I, SHOP) == .Ok
+    assert call(mut w, START + 2 * DAY, with(1, 1), THIEF, WALLET_I, SHOP) == no(NOT_APPROVED)
+    w.sign(OWNER_I, false)
+    for data in [with(4, 9), [5, 0], [2], [3], [6], with(7, 5), with(7, std.u64.MAX)] {
+        assert call(mut w, START, data.clone(), OWNER_I, WALLET_I, SHOP) == .Failed { code: 9001 }
+    }
+    w.sign(OWNER_I, true)
+    assert call(mut w, START, with(7, std.u64.MAX), OWNER_I, WALLET_I, AGENT_I) == .Ok
+    assert w.lamports(WALLET_I) == 0 && w.lamports(OWNER_I) == RICH - 5
+}
+
+test "the approved list keeps its order straight, and holds eight" {
+    let w = ready()
+    assert call(mut w, START, [2], OWNER_I, WALLET_I, SHOP) == .Ok
+    assert call(mut w, START, [2], OWNER_I, WALLET_I, THIEF) == .Ok
+    assert call(mut w, START, [2], OWNER_I, WALLET_I, WALLET_I) != .Ok
+    assert call(mut w, START, [3], OWNER_I, WALLET_I, SHOP) == .Ok
+    assert call(mut w, START, with(1, 1), AGENT_I, WALLET_I, SHOP) == no(NOT_APPROVED)
+    assert call(mut w, START, with(1, 1), AGENT_I, WALLET_I, THIEF) == .Ok
+    let system: Vec<u8> = Vec.filled(32, 0)
+    let none: Vec<u8> = []
+    for n in 0..8u64 {
+        let i = w.add(sol.testing.key(200 + n), system, 1, none, false, true)
+        let got = call(mut w, START, [2], OWNER_I, WALLET_I, i)
+        assert got == if n < 7 { sol.testing.Outcome.Ok } else { no(FULL) }
+    }
+}
+
+test "opening needs the owner, the right address and enough to stay on chain" {
+    let w = world()
+    assert call(mut w, START, opening(1, KEEP, 254), OWNER_I, WALLET_I, AGENT_I) == .Failed { code: 9004 }
+    assert call(mut w, START, opening(1, KEEP, 255), THIEF, WALLET_I, AGENT_I) == .Failed { code: 9004 }
+    assert call(mut w, START, opening(1, KEEP - 1, 255), OWNER_I, WALLET_I, AGENT_I) == no(TOO_LITTLE)
+    assert call(mut w, START, opening(1, KEEP, 255), OWNER_I, WALLET_I, OWNER_I) == no(BAD_AGENT)
+    assert call(mut w, START, opening(1, KEEP, 255), OWNER_I, WALLET_I, AGENT_I) == .Ok
+    assert call(mut w, START, opening(9, KEEP, 255), OWNER_I, WALLET_I, THIEF) != .Ok
+    assert call(mut w, START, [2], OWNER_I, WALLET_I, SHOP) == .Ok
+    assert call(mut w, START, with(1, 1), AGENT_I, WALLET_I, SHOP) == no(TOO_LITTLE)
+}
+
+/// Throws random instructions, accounts, signatures and clock jumps at an open wallet, and keeps
+/// its own record of what the agent paid.
+test "whatever anyone tries, the agent stays inside its limits" (seed: u64, mut random: std.Tape) {
+    let w = ready()
+    let total = w.total()
+    let now = START
+    let when: Vec<u64> = []
+    let sums: Vec<u64> = []
+    for _ in 0..random.pick(40) {
+        now += if random.pick(4) == 0 { random.pick(DAY) } else { random.pick(4_000) }
+        let data: Vec<u8> = match random.pick(8) {
+            0 => opening(random.pick(9_000), random.pick(9_000_000), 255),
+            1 => with(4, std.u64.MAX),
+            2 => with(7, random.pick(9_000)),
+            3 => [random.pick(9).to_u8(), random.pick(3).to_u8()],
+            4 => with(random.pick(9).to_u8(), std.u64.MAX - random.pick(2)),
+            _ => with(1, random.pick(1_100)),
+        }
+        // The owner isn't here. Everyone else signs for themselves, as anyone can.
+        w.sign(OWNER_I, false)
+        w.sign(AGENT_I, random.pick(4) != 0)
+        let a = if random.pick(3) == 0 { random.pick(7) } else { AGENT_I }
+        let b = if random.pick(5) == 0 { random.pick(7) } else { WALLET_I }
+        let c = if random.pick(3) == 0 { random.pick(7) } else { SHOP }
+        let agent_signed = w.account(AGENT_I).is_signer(w.mem)
+        let wallet = w.lamports(WALLET_I)
+        let shop = w.lamports(SHOP)
+        let thief = w.lamports(THIEF)
+        let got = call(mut w, now, data, a, b, c)
+        let legal = !(got is .Illegal { .. })
+        assert legal
+        assert w.total() == total
+        assert w.lamports(THIEF) <= thief
+        let left = w.lamports(WALLET_I)
+        if left < wallet {
+            assert agent_signed && w.lamports(SHOP) == shop + (wallet - left)
+            when.push(now)
+            sums.push(wallet - left)
+            let day: u64 = 0
+            for i in 0..when.len() { if when[i] + DAY > now { day += sums[i] } }
+            assert day <= 1_000
+        }
+    }
+}

@@ -29,7 +29,7 @@ async function rpc(cluster, method, params, progress) {
 }
 
 const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-function base58(bytes) {
+export function base58(bytes) {
   let n = 0n, s = ''
   for (const b of bytes) n = n * 256n + BigInt(b)
   while (n) { s = ALPHABET[Number(n % 58n)] + s; n /= 58n }
@@ -38,7 +38,7 @@ function base58(bytes) {
 }
 
 /** Whether a wallet could hold this key. An address off the curve belongs to a program. */
-function onCurve(bytes) {
+export function onCurve(bytes) {
   const P = 2n ** 255n - 19n, mod = (a) => ((a % P) + P) % P
   const pow = (b, e) => { let r = 1n; for (b = mod(b); e; e >>= 1n) { if (e & 1n) r = r * b % P; b = b * b % P } return r }
   let y = 0n

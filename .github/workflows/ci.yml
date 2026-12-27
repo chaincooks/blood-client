@@ -14,7 +14,7 @@ jobs:
       - uses: actions/cache@v4
         with: { path: ~/.cache/blood-client, key: platform-tools-v1.59 }
       - run: ./install.sh
-      - run: blood check && blood test counter vault escrow bloodc
+      - run: blood check && blood test counter vault escrow leash bloodc
       - run: ./bin/bloodc build && ./bin/bloodc inspect target/vault.so
       # The same source has to give the same bytes on Linux as on the Mac that published them.
       - run: node tests/published.mjs

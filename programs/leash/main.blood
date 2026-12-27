@@ -1,0 +1,216 @@
+/// A SOL wallet for an AI agent, with limits the agent can't talk its way past.
+///
+/// The agent can pay only addresses the owner approved, and never more than the limit in any 24
+/// hours. The owner can change the limits, swap the agent, pause it, or take everything back at
+/// any time. Nobody else can do anything but add money.
+///
+/// The wallet is the address derived from `["leash", owner, id, bump]`, so one owner can have 256.
+///
+/// Data: `[0]` 1 while open, `[1]` its bump, `[2]` 1 while paused, `[3]` how many addresses are
+/// approved, `[8..40]` the owner, `[40..72]` the agent, `[72..80]` the limit, `[80..88]` the hour
+/// of the last payment, `[88..288]` what was paid in each of 25 hours, `[288..544]` the approved
+/// addresses.
+namespace leash
+
+pub const SPACE: u64 = 544
+pub const MAX_PAYEES: u64 = 8
+priv const READY: u64 = 0
+priv const BUMP: u64 = 1
+priv const PAUSED_AT: u64 = 2
+priv const COUNT: u64 = 3
+priv const OWNER: u64 = 8
+priv const AGENT: u64 = 40
+priv const LIMIT: u64 = 72
+priv const HOUR: u64 = 80
+priv const PAID: u64 = 88
+priv const PAYEES: u64 = 288
+
+/// Any 24 hours touch at most 25 clock hours. Adding up 25 means there's no reset to wait for.
+priv const HOURS: u64 = 25
+
+/// What an account this size has to keep to stay on chain.
+pub const KEEP: u64 = 4_677_120
+
+/// That would be more than the limit in 24 hours.
+pub const OVER_LIMIT: u32 = 1
+/// The owner hasn't approved this address.
+pub const NOT_APPROVED: u32 = 2
+/// The owner has paused the agent.
+pub const PAUSED: u32 = 3
+/// Eight addresses are approved already.
+pub const FULL: u32 = 4
+/// The agent can't be the owner or the wallet itself.
+pub const BAD_AGENT: u32 = 5
+/// The wallet doesn't hold that much.
+pub const TOO_LITTLE: u32 = 6
+/// The amount is zero.
+pub const NOTHING: u32 = 7
+
+priv fn hour() -> u64 needs { sol.Sys } { std.num.max(sol.Sys.unix_time(), 0).to_u64() / 3600 }
+
+priv fn seeds(mem: [u8], owner: sol.Account, id: u8, bump: u8) -> sol.Seeds fails { sol.Error } {
+    let s = sol.Seeds.new()
+    s.add(b"leash")?
+    s.add(owner.key(mem))?
+    s.add_u8(id)?
+    s.add_u8(bump)?
+    s
+}
+
+/// Fails unless `wallet` is one of ours and open.
+priv fn check_wallet(mem: [u8], tx: sol.Tx, wallet: sol.Account) fails { sol.Error } {
+    wallet.require_owner(mem, tx.program(mem))?
+    if wallet.read_u8(mem, READY)? != 1 { fail .NotInitialized }
+}
+
+/// Returns the wallet, after checking that its owner signed. Accounts: owner (signer), wallet.
+priv fn as_owner(mem: [u8], tx: sol.Tx) -> sol.Account fails { sol.Error } {
+    let owner = tx.account(0)?
+    let wallet = tx.account(1)?
+    owner.require_signer(mem)?
+    check_wallet(mem, tx, wallet)?
+    if !sol.same_key(wallet.read_key(mem, OWNER)?, owner.key(mem)) { fail .WrongAuthority }
+    wallet.require_writable(mem)?
+    wallet
+}
+
+/// Where `key` is in the approved list, or the length of the list.
+priv fn find(mem: [u8], wallet: sol.Account, key: [u8]) -> u64 fails { sol.Error } {
+    let n = wallet.read_u8(mem, COUNT)?.to_u64()
+    for i in 0..n { if sol.same_key(wallet.read_key(mem, PAYEES + i * 32)?, key) { return i } }
+    n
+}
+
+priv fn check_agent(mem: [u8], owner: sol.Account, wallet: sol.Account, agent: sol.Account) fails { sol.Error } {
+    if sol.same_key(agent.key(mem), owner.key(mem)) || sol.same_key(agent.key(mem), wallet.key(mem)) { fail .Custom { code: BAD_AGENT } }
+}
+
+/// `[0, limit: u64, lamports: u64, id: u8, bump: u8]`. Accounts: owner (signer, writable), wallet
+/// (writable), agent, system program. Nothing is approved yet, so the agent can't pay anyone.
+priv fn open(mut mem: [u8], tx: sol.Tx) needs { sol.Sys } fails { sol.Error } {
+    let owner = tx.account(0)?
+    let wallet = tx.account(1)?
+    let agent = tx.account(2)?
+    owner.require_signer(mem)?
+    check_agent(mem, owner, wallet, agent)?
+    let limit = tx.arg_u64(mem, 1)?
+    let lamports = tx.arg_u64(mem, 9)?
+    if lamports < KEEP { fail .Custom { code: TOO_LITTLE } }
+    let bump = tx.arg_u8(mem, 18)?
+    let s = seeds(mem, owner, tx.arg_u8(mem, 17)?, bump)?
+    let me: [u8; 32] = [0; 32]
+    for i in 0..32u64 { me[i] = tx.program(mem)[i] }
+    wallet.require_derived(mem, s, me)?
+    if sol.Sys.create(mut mem, owner.at, wallet.at, lamports, SPACE, me, s.bytes()) != 0 { fail .CallFailed }
+    wallet.write_u8(mut mem, READY, 1)?
+    wallet.write_u8(mut mem, BUMP, bump)?
+    wallet.write_key_of(mut mem, OWNER, owner)?
+    wallet.write_key_of(mut mem, AGENT, agent)?
+    wallet.write_u64(mut mem, LIMIT, limit)?
+}
+
+/// `[1, lamports: u64]`. Accounts: agent (signer), wallet (writable), who gets paid (writable).
+priv fn pay(mut mem: [u8], tx: sol.Tx) needs { sol.Sys } fails { sol.Error } {
+    let agent = tx.account(0)?
+    let wallet = tx.account(1)?
+    let to = tx.account(2)?
+    let amount = tx.arg_u64(mem, 1)?
+    agent.require_signer(mem)?
+    check_wallet(mem, tx, wallet)?
+    if !sol.same_key(wallet.read_key(mem, AGENT)?, agent.key(mem)) { fail .WrongAuthority }
+    if wallet.read_u8(mem, PAUSED_AT)? != 0 { fail .Custom { code: PAUSED } }
+    if amount == 0 { fail .Custom { code: NOTHING } }
+    if find(mem, wallet, to.key(mem))? == wallet.read_u8(mem, COUNT)?.to_u64() { fail .Custom { code: NOT_APPROVED } }
+
+    // Forget the hours that are more than a day old. A clock that steps back forgets nothing.
+    let last = wallet.read_u64(mem, HOUR)?
+    let now = std.num.max(hour(), last)
+    let passed = std.num.min(now - last, HOURS)
+    for i in 0..passed { wallet.write_u64(mut mem, PAID + ((now - i) % HOURS) * 8, 0)? }
+    let sum: u64 = 0
+    for i in 0..HOURS { sum = sol.add(sum, wallet.read_u64(mem, PAID + i * 8)?)? }
+    let total = sol.add(sum, amount)?
+    if total > wallet.read_u64(mem, LIMIT)? { fail .Custom { code: OVER_LIMIT } }
+    if wallet.lamports(mem) < sol.add(KEEP, amount)? { fail .Custom { code: TOO_LITTLE } }
+
+    let slot = PAID + (now % HOURS) * 8
+    let before = wallet.read_u64(mem, slot)?
+    wallet.write_u64(mut mem, slot, before + amount)?
+    wallet.write_u64(mut mem, HOUR, now)?
+    sol.move_lamports(mut mem, wallet, to, amount)?
+}
+
+/// `[2]`. Accounts: owner (signer), wallet (writable), the address to approve.
+priv fn approve(mut mem: [u8], tx: sol.Tx) fails { sol.Error } {
+    let wallet = as_owner(mem, tx)?
+    let payee = tx.account(2)?
+    // Paying itself would use up the limit and move nothing.
+    if sol.same_key(payee.key(mem), wallet.key(mem)) { fail .WrongAddress }
+    let n = wallet.read_u8(mem, COUNT)?.to_u64()
+    if find(mem, wallet, payee.key(mem))? != n { return }
+    if n >= MAX_PAYEES { fail .Custom { code: FULL } }
+    wallet.write_key_of(mut mem, PAYEES + n * 32, payee)?
+    wallet.write_u8(mut mem, COUNT, (n + 1).to_u8())?
+}
+
+/// `[3]`. Accounts: owner (signer), wallet (writable), the address to remove.
+priv fn remove(mut mem: [u8], tx: sol.Tx) fails { sol.Error } {
+    let wallet = as_owner(mem, tx)?
+    let payee = tx.account(2)?
+    let n = wallet.read_u8(mem, COUNT)?.to_u64()
+    let i = find(mem, wallet, payee.key(mem))?
+    if i == n { fail .Custom { code: NOT_APPROVED } }
+    // The last one takes its place.
+    for b in 0..32u64 {
+        let v = wallet.read_u8(mem, PAYEES + (n - 1) * 32 + b)?
+        wallet.write_u8(mut mem, PAYEES + i * 32 + b, v)?
+    }
+    wallet.write_u8(mut mem, COUNT, (n - 1).to_u8())?
+}
+
+/// `[7, lamports: u64]`, where the largest `u64` means everything, which closes the wallet.
+/// Accounts: owner (signer, writable), wallet (writable). Works while paused.
+priv fn withdraw(mut mem: [u8], tx: sol.Tx) fails { sol.Error } {
+    let wallet = as_owner(mem, tx)?
+    let asked = tx.arg_u64(mem, 1)?
+    let held = wallet.lamports(mem)
+    if asked == std.u64.MAX { sol.move_lamports(mut mem, wallet, tx.account(0)?, held)?; return }
+    if asked == 0 { fail .Custom { code: NOTHING } }
+    if held < sol.add(KEEP, asked)? { fail .Custom { code: TOO_LITTLE } }
+    sol.move_lamports(mut mem, wallet, tx.account(0)?, asked)?
+}
+
+priv fn route(mut mem: [u8], tx: sol.Tx) needs { sol.Sys } fails { sol.Error } {
+    match tx.tag(mem)? {
+        0 => open(mut mem, tx)?,
+        1 => pay(mut mem, tx)?,
+        2 => approve(mut mem, tx)?,
+        3 => remove(mut mem, tx)?,
+        // `[4, limit: u64]`. What was already paid today still counts.
+        4 => { let w = as_owner(mem, tx)?; let limit = tx.arg_u64(mem, 1)?; w.write_u64(mut mem, LIMIT, limit)? }
+        // `[5, paused: u8]`
+        5 => { let w = as_owner(mem, tx)?; let on = tx.arg_u8(mem, 1)?; w.write_u8(mut mem, PAUSED_AT, if on != 0 { 1 } else { 0 })? }
+        // `[6]`, with the new agent as the third account.
+        6 => { let w = as_owner(mem, tx)?; check_agent(mem, tx.account(0)?, w, tx.account(2)?)?; w.write_key_of(mut mem, AGENT, tx.account(2)?)? }
+        7 => withdraw(mut mem, tx)?,
+        _ => fail .BadInstruction,
+    }
+}
+
+/// Runs one instruction and returns its exit code. Tests call this.
+pub fn process(mut mem: [u8], accounts: [u64], at: [u64]) -> u64 needs { sol.Sys } {
+    try { route(mut mem, sol.Tx.open(accounts, at))?; 0 } catch { e => e.code() }
+}
+
+/// What the chain calls.
+@export("program")
+pub fn program(mut mem: [u8], accounts: [u64], at: [u64]) -> u64 {
+    provide { sol.Host, sol.Chain } { process(mut mem, accounts, at) }
+}
+
+/// Never runs on chain. `bloodc build` starts here to find `program`.
+pub fn main() -> u8 {
+    let none: [u64; 0] = []
+    let mem: [u8; 0] = []
+    program(mut mem, none, none).to_u8()
+}
