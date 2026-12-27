@@ -100,7 +100,7 @@ export const chain = (url) => {
   const rpc = async (method, params = []) => {
     for (let i = 0; ; i++) {
       const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
-      if (r.status === 429 && i < 3) { await wait(700 * 2 ** i); continue }
+      if (r.status === 429 && i < 4) { await wait(600 * 2 ** i * (1 + Math.random() / 2)); continue }
       if (!r.ok) throw Error(r.status === 429 ? 'Solana is busy. Try again in a moment.' : `Solana didn't answer (${r.status}).`)
       const j = await r.json()
       if (j.error) throw Error(j.error.message)
@@ -123,14 +123,21 @@ export const chain = (url) => {
       const sig = await rpc('sendTransaction', [tx, { encoding: 'base64', skipPreflight: keepErrors, preflightCommitment: 'confirmed' }])
       return { sig, ...(await c.settle(sig, lastValidBlockHeight)) }
     },
+    /** Waits for the outcome. It was already sent, so a lost connection here must never read as "not paid". */
     settle: async (sig, height) => {
-      for (let i = 0; ; i++) {
-        await wait(i < 6 ? 500 : 1000)
-        const s = (await rpc('getSignatureStatuses', [[sig]])).value[0]
-        if (s && s.confirmationStatus !== 'processed') return { ok: !s.err, code: codeOf(s.err) }
-        if (i % 10 === 9 && (await rpc('getBlockHeight', [{ commitment: 'confirmed' }])) > height) throw Error("That didn't reach Solana in time. Nothing was sent. Try again.")
-        if (i > 80) throw Error('Solana is taking too long. Look up the transaction before you try again.')
+      for (let i = 0, end = Date.now() + 75_000; Date.now() < end; i++) {
+        await wait(i < 4 ? 700 : 1500)
+        try {
+          const s = (await rpc('getSignatureStatuses', [[sig]])).value[0]
+          if (s && s.confirmationStatus !== 'processed') return { ok: !s.err, code: codeOf(s.err) }
+          if (!s && i % 8 === 7 && (await rpc('getBlockHeight', [{ commitment: 'confirmed' }])) > height + 20) {
+            // One last look, in case it landed in between.
+            const t = (await rpc('getSignatureStatuses', [[sig], { searchTransactionHistory: true }])).value[0]
+            if (!t) throw Object.assign(Error("That didn't reach Solana in time, so nothing was paid. You can try again."), { sure: true })
+          }
+        } catch (e) { if (e.sure) throw e }
       }
+      throw Error(`It was sent, but we couldn't see what happened. Don't send it again until you've looked up transaction ${sig}`)
     },
   }
   return c

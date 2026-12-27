@@ -20,4 +20,4 @@ jobs:
       - run: node tests/published.mjs
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - run: node --test tests/token.test.mjs tests/agent.test.mjs
+      - run: node --test tests/token.test.mjs tests/agent.test.mjs tests/settle.test.mjs
